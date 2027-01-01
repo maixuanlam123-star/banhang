@@ -1629,7 +1629,7 @@ function LogoMark({ size = 40 }) {
 const DEMO_MODE = false;
 const TEST_BUILD = false;
 const EGGS_PER_DAY = 300;
-const APP_BUILD = 'bh-1.44'; // số bản hiện trong Cài Đặt — đổi mỗi lần đưa web lên, kể cả khi Code.gs giữ nguyên
+const APP_BUILD = 'bh-1.45'; // số bản hiện trong Cài Đặt — đổi mỗi lần đưa web lên, kể cả khi Code.gs giữ nguyên
 const BACKUP_VERSION = '3.0'; // kiểu file sao lưu JSON — không phải số bản của app (số bản = APP_BUILD)
 const APP_API = 'bh-1.43'; // app gửi kèm mỗi lần gọi; máy chủ bh-1.9 trở lên không cho app cũ hơn ghi sổ
 window.LOI.ban = APP_BUILD;
@@ -3300,30 +3300,34 @@ async function remoteCall1(url, action, payload, token, ac, late) {
     return json;
 }
 
-/* ---------- CÀI ĐẶT → LỖI CỦA APP (chỉ chủ cửa hàng) ---------- */
+/* ---------- LỖI CỦA APP ----------
+   Bản 1 cửa hàng: Cài Đặt, chỉ chủ cửa hàng. Bản nhiều cửa hàng: chỉ ở màn Cửa hàng của tài khoản quản lý (ql), gom lỗi mọi cửa hàng; các cửa hàng không có mục này nhưng máy vẫn ghi và gửi ngầm. */
 const loiGio = t => { const d = new Date(t); return isNaN(d) ? '' : d.toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', second: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }); };
-const loiChu = l => [`LỖI CỦA APP BÁN HÀNG · xuất lúc ${loiGio(Date.now())} · ${l.length} lỗi`].concat(l.map((x, i) => `\n${i + 1}. ${loiGio(x.t)} · ${x.noi === 'srv' ? 'Máy chủ' : 'App'} · ${x.ban || 'không rõ bản'}${x.n > 1 ? ` · ${x.n} lần` : ''}\n   Máy: ${x.may || 'không rõ'}\n   Màn: ${x.man || 'không rõ'}\n   Lỗi: ${x.nd}${x.cho ? `\n   Chỗ trong mã: ${x.cho}` : ''}`)).join('\n');
-function LoiBox({ api, isRemote, toast }) {
-    const [ds, setDs] = useState(null), [nhac, setNhac] = useState(''), [ban, setBan] = useState(false), [so, setSo] = useState(10), song = useRef(true);
+const loiChu = l => [`LỖI CỦA APP BÁN HÀNG · xuất lúc ${loiGio(Date.now())} · ${l.length} lỗi`].concat(l.map((x, i) => `\n${i + 1}. ${x.ten ? x.ten + ' · ' : ''}${loiGio(x.t)} · ${x.noi === 'srv' ? 'Máy chủ' : 'App'} · ${x.ban || 'không rõ bản'}${x.n > 1 ? ` · ${x.n} lần` : ''}\n   Máy: ${x.may || 'không rõ'}\n   Màn: ${x.man || 'không rõ'}\n   Lỗi: ${x.nd}${x.cho ? `\n   Chỗ trong mã: ${x.cho}` : ''}`)).join('\n');
+function LoiBox({ api, isRemote, toast, ql, onAuth }) {
+    const [het, setHet] = useState(null), [ch, setCh] = useState(''), [nhac, setNhac] = useState(''), [ban, setBan] = useState(false), [so, setSo] = useState(10), song = useRef(true);
     const tai = async () => {
         setBan(true); let l = [], n = '';
-        try { if (isRemote) { await window.LOI.gui(); l = (await api('errLog', {})).list || []; } } catch (e) { n = /Hành động không hợp lệ/.test(e.message || '') ? 'Máy chủ chưa có phần lưu lỗi. Đang hiện lỗi của riêng máy này.' : 'Chưa tải được lỗi từ máy chủ. Đang hiện lỗi của riêng máy này.'; }
-        l = window.LOI.ds().map(x => ({ ...x, cho_gui: isRemote })).concat(l).sort((a, b) => a.t < b.t ? 1 : -1);
-        if (song.current) { setDs(l); setNhac(n); setBan(false); }
+        try { if (isRemote) { await window.LOI.gui(); l = (await api(ql ? 'shopErrs' : 'errLog', {})).list || []; } } catch (e) { if (ql && e.code === 'AUTH') { onAuth(e); return; } n = /Hành động không hợp lệ/.test(e.message || '') ? 'Máy chủ chưa có phần lưu lỗi. Đang hiện lỗi của riêng máy này.' : 'Chưa tải được lỗi từ máy chủ. Đang hiện lỗi của riêng máy này.'; }
+        l = window.LOI.ds().map(x => ({ ...x, cho_gui: isRemote, ...(ql ? { ch: '0', ten: 'Máy này' } : {}) })).concat(l).sort((a, b) => a.t < b.t ? 1 : -1);
+        if (song.current) { setHet(l); setNhac(n); setBan(false); }
     };
+    const noi = {}; if (ql) (het || []).forEach(x => { const o = noi[x.ch] || (noi[x.ch] = { ten: x.ch === '0' ? 'Màn quản lý' : x.ten, n: 0 }); o.n++; });
+    const chon = noi[ch] ? ch : '', ds = het && chon ? het.filter(x => x.ch === chon) : het;
     useEffect(() => { song.current = true; tai(); return () => { song.current = false; }; }, []);
-    const thu = async () => { setBan(true); setTimeout(() => { throw new Error('Lỗi thử do chủ cửa hàng bấm nút'); }, 0); if (isRemote) { try { await api('errTest', {}); } catch (e) { } } await new Promise(r => setTimeout(r, 300)); await tai(); toast('Đã tạo lỗi thử. Lỗi nằm đầu danh sách.'); };
+    const thu = async () => { setBan(true); setTimeout(() => { throw new Error(ql ? 'Lỗi thử do tài khoản quản lý bấm nút' : 'Lỗi thử do chủ cửa hàng bấm nút'); }, 0); if (isRemote && !ql) { try { await api('errTest', {}); } catch (e) { } } await new Promise(r => setTimeout(r, 300)); await tai(); toast('Đã tạo lỗi thử. Lỗi nằm đầu danh sách.'); };
     const chep = async () => { const s = loiChu(ds); try { await navigator.clipboard.writeText(s); } catch (e) { const t = document.createElement('textarea'); t.value = s; t.style.cssText = 'position:fixed;opacity:0'; document.body.appendChild(t); t.select(); const ok = document.execCommand('copy'); t.remove(); if (!ok) { toast('Máy không cho chép. Hãy bấm Lưu file.', 'error'); return; } } toast('Đã chép. Dán vào khung chat cho trợ lý.'); };
     const luu = () => { const a = document.createElement('a'), url = URL.createObjectURL(new Blob([loiChu(ds)], { type: 'text/plain;charset=utf-8' })); a.href = url; a.download = `Loi_app_${todayStr()}.txt`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000); };
     const nut = (ic, t, f, off) => h('button', { type: 'button', disabled: ban || off, onClick: f, className: 'min-h-[44px] px-4 py-2 bg-white border border-slate-200 rounded-xl text-sm font-bold text-slate-700 disabled:opacity-50' }, h('i', { className: `fas ${ic} mr-2` }), t);
     const rong = !ds || !ds.length;
     return h('div', { className: 'space-y-3', role: 'region', 'aria-label': 'Lỗi của app' },
-        h('p', { className: 'text-sm text-slate-600' }, 'App tự ghi lại khi có lỗi. Không ghi mật khẩu, tin nhắn hay số liệu bán hàng. Chỉ tài khoản chủ cửa hàng xem được. Giữ 400 đến 500 lỗi mới nhất, lỗi cũ tự bỏ.'),
+        h('p', { className: 'text-sm text-slate-600' }, ql ? 'App tự ghi lại khi có lỗi. Không ghi mật khẩu, tin nhắn hay số liệu bán hàng. Mỗi cửa hàng hiện 100 lỗi mới nhất.' : 'App tự ghi lại khi có lỗi. Không ghi mật khẩu, tin nhắn hay số liệu bán hàng. Chỉ tài khoản chủ cửa hàng xem được. Giữ 400 đến 500 lỗi mới nhất, lỗi cũ tự bỏ.'),
+        ql && het && het.length ? h('select', { value: chon, 'aria-label': 'Lọc cửa hàng', onChange: e => { setCh(e.target.value); setSo(10); }, className: 'w-full h-11 px-3 border border-slate-200 rounded-xl text-sm font-semibold bg-white' }, h('option', { value: '' }, `Tất cả (${het.length})`), Object.keys(noi).sort((a, b) => a - b).map(k => h('option', { key: k, value: k }, `${noi[k].ten} (${noi[k].n})`))) : null,
         h('div', { className: 'flex flex-wrap gap-2' }, nut('fa-copy', 'Chép cho trợ lý', chep, rong), nut('fa-download', 'Lưu file', luu, rong), nut('fa-rotate', 'Tải lại', tai), nut('fa-flask', 'Tạo lỗi thử', thu)),
         nhac ? h('p', { role: 'alert', className: 'p-2.5 rounded-xl bg-amber-50 text-amber-900 text-sm font-semibold' }, nhac) : null,
         !ds ? h('p', { className: 'text-sm text-slate-500' }, 'Đang tải...') : !ds.length ? h('p', { className: 'p-3 rounded-xl bg-emerald-50 text-emerald-800 text-sm font-semibold' }, h('i', { className: 'fas fa-circle-check mr-2' }), 'Chưa có lỗi nào.')
             : h('div', { className: 'space-y-2' }, ds.slice(0, so).map((x, i) => h('div', { key: x.k || i, 'data-loi': x.noi === 'srv' ? 'srv' : 'app', className: 'p-3 rounded-xl border border-slate-200 space-y-1 min-w-0' },
-                h('div', { className: 'flex flex-wrap items-center gap-2 text-xs font-bold text-slate-500' }, h('span', null, `${i + 1}.`), h('span', null, loiGio(x.t)),
+                h('div', { className: 'flex flex-wrap items-center gap-2 text-xs font-bold text-slate-500' }, h('span', null, `${i + 1}.`), x.ten ? h('span', { className: 'px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 min-w-0 break-words' }, x.ten) : null, h('span', null, loiGio(x.t)),
                     h('span', { className: `px-2 py-0.5 rounded-full ${x.noi === 'srv' ? 'bg-amber-100 text-amber-800' : 'bg-blue-50 text-blue-800'}` }, x.noi === 'srv' ? 'Máy chủ' : 'App'), h('span', null, x.ban || 'không rõ bản'), x.n > 1 ? h('span', null, `${x.n} lần`) : null, x.cho_gui ? h('span', null, 'chưa gửi') : null),
                 h('p', { className: 'text-sm font-bold text-rose-700 break-words' }, x.nd),
                 h('p', { className: 'text-xs text-slate-600 break-words' }, `Màn: ${x.man || 'không rõ'}`), h('p', { className: 'text-xs text-slate-600 break-words' }, `Máy: ${x.may || 'không rõ'}`),
@@ -4235,7 +4239,7 @@ function LoginScreen({ apiUrl, onSaveApiUrl, onLoggedIn }) {
    ===================================================================== */
 /* ---------- MÀN CỬA HÀNG (bản nhiều cửa hàng, chỉ tài khoản quản lý app) ---------- */
 function ManCuaHang({ api, toast, onLogout, onAuth, onEnter, pwFields }) {
-    const [ds, setDs] = useState(null), [loi, setLoi] = useState(''), [ban, setBan] = useState(''), [form, setForm] = useState(null), [doiMk, setDoiMk] = useState(false), [xong, setXong] = useState(null);
+    const [ds, setDs] = useState(null), [loi, setLoi] = useState(''), [ban, setBan] = useState(''), [form, setForm] = useState(null), [doiMk, setDoiMk] = useState(false), [xemLoi, setXemLoi] = useState(false), [xong, setXong] = useState(null);
     const tai = async () => { try { const r = await api('shops', {}); setDs(r); setLoi(''); } catch (e) { if (e.code === 'AUTH') onAuth(e); else setLoi(e.message); } };
     useEffect(() => { tai(); }, []);
     const lam = async (k, fn) => { if (ban) return; setBan(k); try { await fn(); } catch (e) { if (e.code === 'AUTH') onAuth(e); else toast(e.message, 'error'); } finally { setBan(''); } };
@@ -4267,7 +4271,8 @@ function ManCuaHang({ api, toast, onLogout, onAuth, onEnter, pwFields }) {
                 nut('Đổi tên', 'fa-pen', () => setForm({ kieu: 'ten', id: x.id, name: x.name })), nut('Mật khẩu mới', 'fa-key', () => setForm({ kieu: 'mk', id: x.id, name: x.name, login: x.login, password: mkTam() })),
                 x.active ? nut('Khóa', 'fa-lock', () => setForm({ kieu: 'khoa', id: x.id, name: x.name }), 'bg-rose-50 text-rose-700') : nut('Mở khóa', 'fa-lock-open', () => lam('mo', async () => { await api('shopActive', { shop: x.id, on: true }); await tai(); }), 'bg-emerald-50 text-emerald-800')))) : null,
         ds ? h('p', { className: 'text-sm text-slate-500' }, `Dung lượng đã dùng: ${mb.toLocaleString('vi-VN', { maximumFractionDigits: 1 })} MB trong 500 MB của gói miễn phí.`) : null,
-        h('div', { className: 'flex flex-wrap gap-2' }, nut('Tải lại', 'fa-rotate', tai), nut('Đổi mật khẩu của tôi', 'fa-key', () => setDoiMk(!doiMk)), nut('Đăng xuất', 'fa-right-from-bracket', onLogout, 'bg-rose-50 text-rose-700')),
+        h('div', { className: 'flex flex-wrap gap-2' }, nut('Tải lại', 'fa-rotate', tai), nut('Lỗi của app', 'fa-bug', () => setXemLoi(!xemLoi)), nut('Đổi mật khẩu của tôi', 'fa-key', () => setDoiMk(!doiMk)), nut('Đăng xuất', 'fa-right-from-bracket', onLogout, 'bg-rose-50 text-rose-700')),
+        xemLoi ? h('div', { className: `${CARD} p-4 space-y-3` }, h('h2', { className: 'text-base font-extrabold text-slate-800' }, 'Lỗi của app'), h(LoiBox, { api, isRemote: true, toast, ql: true, onAuth })) : null,
         doiMk ? h('div', { className: `${CARD} p-4` }, pwFields()) : null),
         form && form.kieu === 'khoa' ? hop('Khóa ' + form.name + '?', h('p', { className: 'text-sm text-slate-600' }, 'Chủ và nhân viên của cửa hàng này sẽ không vào được app cho tới khi bạn mở khóa. Dữ liệu vẫn giữ nguyên.'),
             h('div', { className: 'flex gap-2' }, nut('Hủy', 'fa-xmark', () => setForm(null)), nut('Khóa cửa hàng', 'fa-lock', () => lam('khoa', async () => { await api('shopActive', { shop: form.id, on: false }); setForm(null); await tai(); }), 'bg-rose-600 text-white')))
@@ -4359,7 +4364,7 @@ function App() {
     const [mobileNav, setMobileNav] = useState(false);
 
     const [activeTab, setActiveTab] = useState(UI0.activeTab || 'home');
-    window.LOI.man = !session ? 'Đăng nhập' : activeTab === 'home' ? 'Trang chủ' : activeTab === 'cauhinh' ? 'Cài Đặt' : (TABS.find(t => t.id === activeTab) || {}).label || activeTab; // tự lưu lỗi: màn đang mở
+    window.LOI.man = !session ? 'Đăng nhập' : isQl(session) ? 'Cửa hàng (quản lý)' : activeTab === 'home' ? 'Trang chủ' : activeTab === 'cauhinh' ? 'Cài Đặt' : (TABS.find(t => t.id === activeTab) || {}).label || activeTab; // tự lưu lỗi: màn đang mở
     const [infoSubTab, setInfoSubTab] = useState(UI0.infoSubTab || 'warehouses');
     // Tài khoản NV: danh sách NV đã có mật khẩu (admin), hộp đặt mật khẩu NV, form tự đổi mật khẩu
     const [staffPwIds, setStaffPwIds] = useState(null);
@@ -4483,7 +4488,7 @@ function App() {
         return srvVerOk(v);
     };
     useEffect(() => { if (!isRemote || !session || DEMO_MODE) return; srvRef.current = ''; checkServer().catch(() => { }); }, [session && session.token, apiUrl]);
-    useEffect(() => { window.LOI.noi(isRemote && session && !DEMO_MODE && !isQl(session) ? { url: apiUrl, token: session.token } : null); }, [isRemote, session && session.token, apiUrl]); // tự lưu lỗi: nơi gửi
+    useEffect(() => { window.LOI.noi(isRemote && session && !DEMO_MODE ? { url: apiUrl, token: session.token } : null); }, [isRemote, session && session.token, apiUrl]); // tự lưu lỗi: nơi gửi
     const oldServerBox = () => oldServer ? h('p', { role: 'alert', className: 'p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm font-semibold' },
         h('i', { className: 'fas fa-triangle-exclamation mr-1.5' }), `Code.gs trên Google đang là ${serverVer}. ` + OLD_SERVER_MSG.replace('Máy chủ đang chạy Code.gs bản cũ nên chưa kiểm tra được sổ sách (tồn kho, sửa trùng, ghi nguyên nhóm). ', '')) : null;
 
@@ -9495,7 +9500,7 @@ function App() {
                                 h('td', { className: 'p-3 text-center' },
                                     h('button', { onClick: () => handleRelink(u), disabled: busy, className: 'px-3 py-1.5 bg-blue-700 hover:bg-blue-800 text-white rounded-lg font-bold text-xs disabled:opacity-60' }, 'Gán')));
                         }))),
-            isAdmin && !DEMO_MODE ? cfgCard('cfgLoi', 'fa-bug text-rose-600', 'Lỗi Của App', null, h(LoiBox, { key: 'loi', api, isRemote, toast: showToast })) : null,
+            isAdmin && !DEMO_MODE && !MULTI ? cfgCard('cfgLoi', 'fa-bug text-rose-600', 'Lỗi Của App', null, h(LoiBox, { key: 'loi', api, isRemote, toast: showToast })) : null,
             cfgCard('cfgStatus', 'fa-circle-info text-sky-600', 'Trạng Thái', h('span', { className: 'text-[11px] font-semibold text-slate-500 whitespace-nowrap' }, APP_BUILD),
                 h('div', { className: 'space-y-2 text-sm text-slate-600' },
                     h('p', null, 'Đồng bộ lần cuối: ', h('b', null, lastSync || '-')),

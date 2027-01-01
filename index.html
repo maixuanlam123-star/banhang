@@ -3265,7 +3265,15 @@ const CALL_WAIT = { ping: 20, peek: 25, login: 45, logout: 20, getAll: 90, batch
 const waitOf = action => (window.__CALL_WAIT && window.__CALL_WAIT[action]) || (CALL_WAIT[action] || 60) * 1000;
 // Ghi lỗi nối máy chủ: bỏ qua lúc mất mạng hoặc app đang ẩn (điện thoại tự cắt kết nối, không phải lỗi)
 const loiMang = (nd, action) => { if (navigator.onLine !== false && document.visibilityState === 'visible') window.LOI.ghi(`${nd} (việc: ${action})`, ''); };
+// App nhiều cửa hàng: rời 1 cửa hàng là tải lại trang, để câu trả lời còn đang trên đường của cửa hàng cũ không lọt sang cửa hàng vừa mở.
+// Từ lúc bắt đầu rời tới lúc trang tải lại, mọi câu trả lời về muộn đều bị bỏ.
+const ROI = { on: false }, treo = () => new Promise(() => { });
 async function remoteCall(url, action, payload, token) {
+    if (!MULTI) return remoteCall0(url, action, payload, token);
+    if (ROI.on) return treo();
+    try { const r = await remoteCall0(url, action, payload, token); return ROI.on ? treo() : r; } catch (e) { if (ROI.on) return treo(); throw e; }
+}
+async function remoteCall0(url, action, payload, token) {
     const ac = typeof AbortController === 'function' ? new AbortController() : null; let late = false;
     const timer = setTimeout(() => { late = true; if (ac) ac.abort(); }, waitOf(action));
     try { return await remoteCall1(url, action, payload, token, ac, () => late); } finally { clearTimeout(timer); }
@@ -4328,6 +4336,7 @@ function BusyPill() {
         h('i', { className: 'fas fa-spinner fa-spin mr-2' }), 'Đang chờ máy chủ...') : null;
 }
 function App() {
+    const [dangRoi, setDangRoi] = useState(false);
     const [apiUrl, setApiUrl] = useState(startApiUrl);
     const [session, setSession] = useState(() => {
         const s = lsJson('bh_session');
@@ -4432,16 +4441,25 @@ function App() {
     // sw.js báo: máy chủ trang web lỗi 502 / 503 / 504 nên app đang mở bằng bản đã lưu trên máy
     useEffect(() => { const on = () => { if (!window.__banLuu) return; window.__banLuu = 0; showToast(`Máy chủ trang web đang lỗi nên app mở bằng bản đã lưu trên máy (${APP_BUILD}). Số liệu vẫn lấy từ ${NOI_GIU} như thường.`); };
         on(); window.addEventListener('bh-ban-luu', on); return () => window.removeEventListener('bh-ban-luu', on); }, []);
+    useEffect(() => { const t = MULTI && lsGet('bh_tin'); if (t) { lsDel('bh_tin'); showToast(t, 'error'); } }, []); // lý do bị đưa ra ngoài, giữ qua lần tải lại trang
     /* ---------- Gọi API ---------- */
     const api = (action, payload) => isRemote
         ? remoteCall(apiUrl, action, payload, session && session.token)
         : localApi(action, payload, session && session.token);
 
-    const clearSession = () => { lsDel(UI_KEY); cacheGen.current++; cacheDirty.current = false; if (cacheKey) { lsDel(cacheKey); IDB.set(cacheKey, ''); } verRef.current = ''; lsDel('bh_scope'); lsDel('bh_session'); setSession(null); setDb(EMPTY_DB); setLoaded(false); setActiveTab('home'); setGhForm(blankGh()); if (MULTI && session && session.ql) { const q = { ...session.ql, apiUrl }; lsSet('bh_session', JSON.stringify(q)); setSession(q); } }; // đang xem 1 cửa hàng bằng tài khoản quản lý: quay về danh sách cửa hàng
+    const roiCuaHang = async tin => { // chỉ bản nhiều cửa hàng
+        if (ROI.on) return; ROI.on = true; setDangRoi(true);
+        cacheGen.current++; cacheDirty.current = false; lsDel(UI_KEY); lsDel('bh_scope'); if (cacheKey) lsDel(cacheKey);
+        if (session && session.ql) lsSet('bh_session', JSON.stringify({ ...session.ql, apiUrl })); else lsDel('bh_session'); // đang xem 1 cửa hàng bằng tài khoản quản lý: quay về danh sách cửa hàng
+        if (tin) lsSet('bh_tin', tin);
+        if (cacheKey) await Promise.race([IDB.set(cacheKey, ''), new Promise(z => setTimeout(z, 1500))]);
+        window.location.reload();
+    };
+    const clearSession = tin => { if (MULTI && session) { roiCuaHang(tin); return; } lsDel(UI_KEY); cacheGen.current++; cacheDirty.current = false; if (cacheKey) { lsDel(cacheKey); IDB.set(cacheKey, ''); } verRef.current = ''; lsDel('bh_scope'); lsDel('bh_session'); setSession(null); setDb(EMPTY_DB); setLoaded(false); setActiveTab('home'); setGhForm(blankGh()); };
 
     const OLD_SERVER_MSG = 'Máy chủ đang chạy Code.gs bản cũ nên chưa kiểm tra được sổ sách (tồn kho, sửa trùng, ghi nguyên nhóm). Hãy dán Code.gs mới (bh-1.9) rồi Triển khai → Quản lý triển khai → ✎ → Phiên bản mới → Triển khai.';
     const handleError = err => {
-        if (err && err.code === 'AUTH') { showToast(err.message, 'error'); clearSession(); return; }
+        if (err && err.code === 'AUTH') { showToast(err.message, 'error'); clearSession(err.message); return; }
         const m = (err && err.message) || 'Có lỗi xảy ra';
         showToast(/Hành động không hợp lệ/.test(m) ? OLD_SERVER_MSG : m, 'error');
     };
@@ -4738,6 +4756,7 @@ function App() {
     const liveDb = useRef(null); liveDb.current = db; // mỗi lần vẽ lại: lấy dữ liệu mới nhất
     dbRef.current = db;
     const writeCache = () => {
+        if (ROI.on) return;
         const cur = srvDb.current; if (!cacheKey || !cacheDirty.current || !cur) return;
         cacheDirty.current = false;
         const d = {}; COLLECTION_KEYS.forEach(k => { d[k] = cur[k] || []; });
@@ -4920,7 +4939,7 @@ function App() {
         if (!isRemote || !session || !loaded) return;
         flush();
         const onOnline = () => { retryNow(); flush(); };
-        const onBeforeUnload = e => { if (outboxRef.current.some(o => !o.error)) { e.preventDefault(); e.returnValue = ''; } };
+        const onBeforeUnload = e => { if (!ROI.on && outboxRef.current.some(o => !o.error)) { e.preventDefault(); e.returnValue = ''; } };
         const onVisible = () => { if (document.visibilityState === 'visible' && !flushing.current && !outboxRef.current.length) { last = Date.now(); loadAll(true); } };
         window.addEventListener('online', onOnline);
         window.addEventListener('beforeunload', onBeforeUnload);
@@ -5124,7 +5143,8 @@ function App() {
 
     const handleLoggedIn = s => { lsSet('bh_session', JSON.stringify(s)); lsDel(UI_KEY); setOrderView(null); setOd(blankOrder()); setSession(s); setActiveTab('home'); }; // đăng nhập (có thể tài khoản khác) => bỏ màn hình / đơn đang mở dở của phiên trước
     const handleLogout = async () => {
-        api('logout').catch(() => { }); // báo máy chủ ở nền, không bắt người dùng chờ mạng
+        if (MULTI) { try { fetch(apiUrl, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'logout', token: session && session.token }) }).catch(() => { }); } catch (e) { } } // keepalive: gửi nốt dù trang tải lại
+        else api('logout').catch(() => { }); // báo máy chủ ở nền, không bắt người dùng chờ mạng
         clearSession();
     };
     /* ---------- BẢN DÙNG THỬ: thanh đổi vai trò 1 chạm ---------- */
@@ -6699,11 +6719,11 @@ function App() {
         ['k', 'records', ckForm && ckForm.id], ['n', 'cashflows', nvNop && nvNop.id], ['w', 'warehouses', whForm && whForm.id]].concat(Object.keys(masterForms).map(c => ['m' + c, c, masterForms[c] && masterForms[c].id]));
     useEffect(() => {
         if (!session) return;
-        const tm = setTimeout(() => { try { lsSet(UI_KEY, JSON.stringify(uiRef.current())); } catch (e) { } }, 400);
+        const tm = setTimeout(() => { if (!ROI.on) try { lsSet(UI_KEY, JSON.stringify(uiRef.current())); } catch (e) { } }, 400);
         return () => clearTimeout(tm);
     }, [session && session.token, activeTab, infoSubTab, nhView, odView, inputMode, inputQty, formData, od, orderView]);
     useEffect(() => {
-        const save = () => { if (document.visibilityState === 'hidden' && uiRef.current) try { lsSet(UI_KEY, JSON.stringify(uiRef.current())); } catch (e) { } };
+        const save = () => { if (!ROI.on && document.visibilityState === 'hidden' && uiRef.current) try { lsSet(UI_KEY, JSON.stringify(uiRef.current())); } catch (e) { } };
         document.addEventListener('visibilitychange', save); window.addEventListener('pagehide', save);
         return () => { document.removeEventListener('visibilitychange', save); window.removeEventListener('pagehide', save); };
     }, []); // odView: 'tao' | 'ls'
@@ -9529,6 +9549,7 @@ function App() {
     }
 
     const toastView = () => toast.show ? h('div', { role: 'status', className: `fixed top-5 right-5 z-[80] px-5 py-4 rounded-xl shadow-2xl text-white font-semibold ${toast.type === 'error' ? 'bg-red-600' : 'bg-emerald-600'}` }, toast.message) : null;
+    if (dangRoi) return h('div', { className: 'min-h-screen flex items-center justify-center p-4 text-sm font-semibold text-slate-500' }, 'Đang chuyển...', toastView());
     if (user.must) return h('div', { className: 'min-h-screen flex items-center justify-center p-4' },
         h('div', { className: 'w-full max-w-md bg-white rounded-2xl border border-slate-200 shadow-lg p-5 sm:p-7 space-y-4' },
             h('h1', { className: 'text-xl font-extrabold text-slate-800' }, 'Đặt mật khẩu của riêng bạn'),

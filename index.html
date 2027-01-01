@@ -1629,7 +1629,7 @@ function LogoMark({ size = 40 }) {
 const DEMO_MODE = false;
 const TEST_BUILD = false;
 const EGGS_PER_DAY = 300;
-const APP_BUILD = 'bh-1.43'; // số bản hiện trong Cài Đặt — đổi mỗi lần đưa web lên, kể cả khi Code.gs giữ nguyên
+const APP_BUILD = 'bh-1.44'; // số bản hiện trong Cài Đặt — đổi mỗi lần đưa web lên, kể cả khi Code.gs giữ nguyên
 const BACKUP_VERSION = '3.0'; // kiểu file sao lưu JSON — không phải số bản của app (số bản = APP_BUILD)
 const APP_API = 'bh-1.43'; // app gửi kèm mỗi lần gọi; máy chủ bh-1.9 trở lên không cho app cũ hơn ghi sổ
 window.LOI.ban = APP_BUILD;
@@ -5206,9 +5206,8 @@ function App() {
     const whFilter = (value, onPick) => chonNhom('Lọc theo kho', [{ v: '', t: 'Tất cả kho' }].concat(warehouses.map(w => ({ v: w.id, t: w.name, mau: khoMau(L, w.id) }))), value || '', onPick);
     // Thanh lọc trên cùng của mỗi màn hình: kho (trái) + ngày (phải)
     const filterBar = (left, right) => h('div', { className: 'flex flex-col lg:flex-row lg:flex-wrap lg:items-center justify-between gap-2.5' }, left || h('span', { className: 'hidden lg:block' }), right);
-    // Hàng chọn kho của tab Kho Hàng: Kho: Tất cả · Kho chính · Kho 2 · [Chuyển kho]. Mới có 1 kho: chỉ hiện nút Thêm kho cho chủ cửa hàng
-    const openAddWh = () => { setInfoSubTab('kho'); setInfoOpen(false); setWhForm({ id: '', label: '', address: '', active: true }); setActiveTab('thongtin'); };
-    const khoNav = () => !multiWh ? (isAdmin ? h('button', { type: 'button', onClick: openAddWh, className: 'text-sm font-bold text-blue-700 hover:underline' }, h('i', { className: 'fas fa-plus mr-1.5' }), 'Thêm kho') : null)
+    // Hàng chọn kho của tab Kho Hàng: Kho: Tất cả · Kho chính · Kho 2 · [Chuyển kho]. Mới có 1 kho: không hiện gì (thêm kho ở Quản Lý Thông Tin, mục Kho)
+    const khoNav = () => !multiWh ? null
         : h('div', { className: 'flex flex-wrap items-center gap-2' }, whFilter(khoWh || '', setKhoWh),
             isAdmin ? h('button', { type: 'button', onClick: () => openCk(), className: 'h-11 px-4 rounded-xl bg-blue-700 text-white text-sm font-bold shadow-sm hover:bg-blue-800' }, h('i', { className: 'fas fa-right-left mr-1.5' }), 'Chuyển kho') : null);
     // Bảng tồn nhanh từng loại trứng — bấm để chọn

@@ -263,6 +263,8 @@
         html:not(.gui-cham) .ic-gui { display: none; }
         /* Màu theo bản cũ: nền xám nhạt, thẻ trắng, nhấn vàng cam */
         body { font-family: 'Be Vietnam Pro', sans-serif; background: var(--app-bg, var(--color-slate-50, #FBF7F2)); color: var(--color-slate-800, #3D2B22); }
+        /* Máy cảm ứng: chạm / giữ vào chữ không bôi đen, để Chrome không bật khung tìm kiếm Google. Ô nhập và khối .select-all (thông tin gửi chủ cửa hàng) vẫn chọn, chép được */
+        @media (any-pointer: coarse) { html { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } input, textarea, [contenteditable=true] { -webkit-user-select: text; user-select: text; } }
         i.fas svg { width: 1em; height: 1em; vertical-align: -0.125em; }
         /* Bảng: dòng gọn; mã phiếu dùng chung phông chữ, số thẳng cột */
         @media (min-width: 768px) { .bang td, .bang th { padding: .5rem .75rem; } }
@@ -1637,7 +1639,7 @@ const HAN_XEM = 7; // số ngày tối đa xem số liệu đã lưu trên máy 
 const DEMO_MODE = false;
 const TEST_BUILD = false;
 const EGGS_PER_DAY = 300;
-const APP_BUILD = 'bh-1.46'; // số bản hiện trong Cài Đặt — đổi mỗi lần đưa web lên, kể cả khi Code.gs giữ nguyên
+const APP_BUILD = 'bh-1.47'; // số bản hiện trong Cài Đặt — đổi mỗi lần đưa web lên, kể cả khi Code.gs giữ nguyên
 const BACKUP_VERSION = '3.0'; // kiểu file sao lưu JSON — không phải số bản của app (số bản = APP_BUILD)
 const APP_API = 'bh-1.43'; // app gửi kèm mỗi lần gọi; máy chủ bh-1.9 trở lên không cho app cũ hơn ghi sổ
 window.LOI.ban = APP_BUILD;

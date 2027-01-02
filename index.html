@@ -1642,7 +1642,7 @@ const HAN_XEM = 7; // số ngày tối đa xem số liệu đã lưu trên máy 
 const DEMO_MODE = false;
 const TEST_BUILD = false;
 const EGGS_PER_DAY = 300;
-const APP_BUILD = 'bh-1.51'; // số bản hiện trong Cài Đặt — đổi mỗi lần đưa web lên, kể cả khi Code.gs giữ nguyên
+const APP_BUILD = 'bh-1.52'; // số bản hiện trong Cài Đặt — đổi mỗi lần đưa web lên, kể cả khi Code.gs giữ nguyên
 const BACKUP_VERSION = '3.0'; // kiểu file sao lưu JSON — không phải số bản của app (số bản = APP_BUILD)
 const APP_API = 'bh-1.43'; // app gửi kèm mỗi lần gọi; máy chủ bh-1.9 trở lên không cho app cũ hơn ghi sổ
 window.LOI.ban = APP_BUILD;
@@ -4436,7 +4436,13 @@ function ManCuaHang({ api, toast, onLogout, onAuth, onEnter, pwFields }) {
     const o = (k, t, ph, x) => h('div', null, lbl(t), h('input', { type: 'text', value: form[k], placeholder: ph, 'aria-label': t, autoComplete: 'off', autoCapitalize: k === 'name' ? 'sentences' : 'none', spellCheck: false, onChange: e => setForm({ ...form, [k]: e.target.value }), className: INP + (x || '') }));
     const oChon = (k, t) => h('label', { className: 'flex items-center gap-3 min-h-[44px] text-sm font-semibold text-slate-700' }, h('input', { type: 'checkbox', checked: form[k], onChange: e => setForm({ ...form, [k]: e.target.checked }), className: 'w-5 h-5' }), t);
     const hop = (t, ...kids) => h('div', { className: 'fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4' }, h('div', { role: 'dialog', 'aria-label': t, className: 'bg-white rounded-2xl shadow-2xl p-5 w-full max-w-md space-y-4 max-h-[90vh] overflow-y-auto' }, h('h2', { className: 'text-lg font-extrabold text-slate-800' }, t), ...kids));
-    const gui = xong && `Link app: ${location.href.split(/[?#]/)[0]}\nTên đăng nhập: ${xong.u}\nMật khẩu tạm: ${xong.p}\nLần đầu vào app sẽ yêu cầu đổi mật khẩu.`;
+    // Tin gửi chủ cửa hàng. Máy chủ chỉ giữ bản băm nên mật khẩu cũ không xem lại được: p trống = chỉ gửi link và tên đăng nhập.
+    const tin = (u, p) => `Link app Sổ Bán Hàng: ${location.href.split(/[?#]/)[0]}\nTên đăng nhập: ${u}` + (p ? `\nMật khẩu tạm: ${p}\nLần đầu vào app sẽ yêu cầu đổi mật khẩu.` : '\nMật khẩu: dùng mật khẩu đang có.');
+    const gui = xong && tin(xong.u, xong.p);
+    const chepTin = async t => { try { await navigator.clipboard.writeText(t); toast('Đã chép. Mở tin nhắn rồi dán để gửi.'); } catch (e) { toast('Máy không cho chép. Hãy bấm giữ vào chữ để chép.', 'error'); } };
+    // Bảng chia sẻ của máy (app nào cũng được). Link để trong chữ, vì có app chỉ nhận link mà bỏ phần chữ. Máy không có bảng chia sẻ thì chép sẵn.
+    const chiaSe = async t => { if (!navigator.share) return chepTin(t); try { await navigator.share({ text: t }); } catch (e) { if (e.name !== 'AbortError') await chepTin(t); } };
+    const taoVaGui = f => lam('gui', async () => { const p = mkTam(); await api('shopReset', { shop: f.id, password: p }); setForm(null); setXong({ ten: f.name, u: f.login, p }); await tai(); });
     // Sao lưu sang Google: script báo về sau mỗi lần chép (12, 18, 23 giờ). Quá 26 giờ không thấy gì là có chuyện
     const chep = (ds && ds.chep) || {}, gioNgan = t => new Date(t).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }), cuLau = t => !t || Date.now() - t > 26 * 3600000, coBao = !!chep['0'];
     const saoLuu = x => { if (!coBao) return null; const c = chep[x.id] || {}, moi = Date.now() - new Date(x.created_at) < 26 * 3600000, hong = (c.loiLuc || 0) > (c.luc || 0), do_ = hong || (cuLau(c.luc) && !moi);
@@ -4456,6 +4462,7 @@ function ManCuaHang({ api, toast, onLogout, onAuth, onEnter, pwFields }) {
                     h('p', { className: 'text-sm text-slate-500' }, `${fmt(x.n)} dòng dữ liệu · ${x.last_at ? 'ghi lần cuối ' + new Date(x.last_at).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' }) : 'chưa ghi gì'}`), x.n > 25000 ? h('p', { className: 'text-sm font-semibold text-amber-800' }, 'Sổ đã lớn, app có thể chậm dần. Hãy nhờ trợ lý tính việc tách sổ.') : null, h('p', { className: 'text-sm text-slate-500' }, ds.ai && ds.ai[x.id] ? `Đọc ảnh bằng Gemini: đã nối (…${ds.ai[x.id]})` : 'Đọc ảnh bằng Gemini: chưa nối'), saoLuu(x)),
                 h('span', { className: `shrink-0 px-2.5 py-1 rounded-full text-xs font-bold ${!x.active ? 'bg-rose-100 text-rose-700' : x.cho ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}` }, !x.active ? 'Đang khóa' : x.cho ? 'Chưa đổi mật khẩu tạm' : x.own ? 'Của tôi' : 'Đang dùng')),
             h('div', { className: 'flex flex-wrap gap-2' }, nut(x.own ? 'Vào cửa hàng' : 'Xem sổ', 'fa-right-to-bracket', () => lam('vao', () => onEnter(x.id)), 'bg-blue-700 text-white'),
+                x.active ? nut('Gửi link', 'fa-share-nodes', () => setForm({ kieu: 'gui', id: x.id, name: x.name, login: x.login, cho: x.cho })) : null,
                 nut('Đổi tên', 'fa-pen', () => setForm({ kieu: 'ten', id: x.id, name: x.name })), nut('Mật khẩu mới', 'fa-key', () => setForm({ kieu: 'mk', id: x.id, name: x.name, login: x.login, password: mkTam() })),
                 nut('Gemini', 'fa-camera', () => setForm({ kieu: 'ai', id: x.id, name: x.name })),
                 x.active ? nut('Khóa', 'fa-lock', () => setForm({ kieu: 'khoa', id: x.id, name: x.name }), 'bg-rose-50 text-rose-700') : nut('Mở khóa', 'fa-lock-open', () => lam('mo', async () => { await api('shopActive', { shop: x.id, on: true }); await tai(); }), 'bg-emerald-50 text-emerald-800')))) : null,
@@ -4465,6 +4472,12 @@ function ManCuaHang({ api, toast, onLogout, onAuth, onEnter, pwFields }) {
         doiMk ? h('div', { className: `${CARD} p-4` }, pwFields()) : null),
         form && form.kieu === 'khoa' ? hop('Khóa ' + form.name + '?', h('p', { className: 'text-sm text-slate-600' }, 'Chủ và nhân viên của cửa hàng này sẽ không vào được app cho tới khi bạn mở khóa. Dữ liệu vẫn giữ nguyên.'),
             h('div', { className: 'flex gap-2' }, nut('Hủy', 'fa-xmark', () => setForm(null)), nut('Khóa cửa hàng', 'fa-lock', () => lam('khoa', async () => { await api('shopActive', { shop: form.id, on: false }); setForm(null); await tai(); }), 'bg-rose-600 text-white')))
+        : form && form.kieu === 'gui' ? hop('Gửi link cho ' + form.name, h('p', { className: 'text-sm text-slate-600' }, form.cho ? 'Chủ cửa hàng chưa đặt mật khẩu riêng. App tạo mật khẩu tạm mới để bạn gửi kèm link. Nếu trước đó đã gửi mật khẩu tạm khác thì mật khẩu đó hết hiệu lực.'
+                : 'Chủ cửa hàng đã đặt mật khẩu riêng, app không xem lại được. Thường chỉ cần gửi link và tên đăng nhập.'),
+            form.cho ? null : h('pre', { className: 'p-3 rounded-xl bg-slate-50 text-sm whitespace-pre-wrap break-words select-all' }, tin(form.login)),
+            form.cho ? null : h('p', { className: 'text-sm text-slate-600' }, 'Nếu chủ quên mật khẩu thì tạo mật khẩu mới. Khi đó chủ bị đăng xuất khỏi mọi máy, nhân viên không bị ảnh hưởng.'),
+            h('div', { className: 'flex flex-wrap gap-2' }, form.cho ? nut(ban === 'gui' ? 'Đang tạo...' : 'Tạo mật khẩu', 'fa-key', () => taoVaGui(form), 'bg-blue-700 text-white') : nut('Gửi link', 'fa-share-nodes', () => chiaSe(tin(form.login)), 'bg-blue-700 text-white'),
+                form.cho ? null : nut(ban === 'gui' ? 'Đang tạo...' : 'Tạo mật khẩu mới', 'fa-key', () => taoVaGui(form), 'bg-rose-50 text-rose-700'), nut('Hủy', 'fa-xmark', () => setForm(null))))
         : form && form.kieu === 'ai' ? hop('Gemini của ' + form.name, h(KhoaGemini, { duoi: ds && ds.ai && ds.ai[form.id], ban: ban === 'ai', luu: async k => { let ok = false; await lam('ai', async () => { await api('khoaAi', { shop: form.id, khoa: k }); toast(k ? 'Đã nối Gemini' : 'Đã gỡ khóa Gemini'); ok = true; setForm(null); await tai(); }); return ok; } }),
             nut('Đóng', 'fa-xmark', () => setForm(null)))
         : form ? hop(form.kieu === 'them' ? 'Thêm cửa hàng' : form.kieu === 'ten' ? 'Đổi tên cửa hàng' : 'Mật khẩu mới cho ' + form.name, h('form', { onSubmit: luu, className: 'space-y-4' },
@@ -4475,7 +4488,7 @@ function ManCuaHang({ api, toast, onLogout, onAuth, onEnter, pwFields }) {
             h('div', { className: 'flex gap-2' }, nut('Hủy', 'fa-xmark', () => setForm(null)), h('button', { type: 'submit', disabled: !!ban, className: 'flex-1 min-h-[44px] rounded-xl bg-blue-700 text-white font-bold disabled:opacity-60' }, ban ? 'Đang lưu...' : 'Lưu'))))
         : xong ? hop('Gửi cho chủ cửa hàng', h('p', { className: 'text-sm text-slate-600' }, `Gửi phần dưới đây cho chủ ${xong.ten}. Mật khẩu tạm chỉ hiện lần này.`),
             h('pre', { className: 'p-3 rounded-xl bg-slate-50 text-sm whitespace-pre-wrap break-words select-all' }, gui),
-            h('div', { className: 'flex gap-2' }, nut('Chép', 'fa-copy', async () => { try { await navigator.clipboard.writeText(gui); toast('Đã chép'); } catch (e) { toast('Máy không cho chép. Hãy bấm giữ vào chữ để chép.', 'error'); } }, 'bg-blue-700 text-white'), nut('Xong', 'fa-check', () => setXong(null)))) : null);
+            h('div', { className: 'flex gap-2' }, nut('Gửi', 'fa-share-nodes', () => chiaSe(gui), 'bg-blue-700 text-white'), nut('Chép', 'fa-copy', () => chepTin(gui)), nut('Xong', 'fa-check', () => setXong(null)))) : null);
 }
 // Nhân viên còn làm việc? (Sheet có thể trả về chữ 'false')
 const WALKIN = 'Khách lẻ (thu đủ tiền)';

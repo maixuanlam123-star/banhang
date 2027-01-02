@@ -266,6 +266,7 @@
         body { font-family: 'Be Vietnam Pro', sans-serif; background: var(--app-bg, var(--color-slate-50, #FBF7F2)); color: var(--color-slate-800, #3D2B22); }
         /* Máy cảm ứng: chạm / giữ vào chữ không bôi đen, để Chrome không bật khung tìm kiếm Google. Ô nhập và khối .select-all (thông tin gửi chủ cửa hàng) vẫn chọn, chép được */
         @media (any-pointer: coarse) { html { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; } input, textarea, [contenteditable=true] { -webkit-user-select: text; user-select: text; } }
+        html { overscroll-behavior-x: none; } /* kéo ngang do app tự lo (vuốt cạnh trái để quay lại) */
         i.fas svg { width: 1em; height: 1em; vertical-align: -0.125em; }
         /* Bảng: dòng gọn; mã phiếu dùng chung phông chữ, số thẳng cột */
         @media (min-width: 768px) { .bang td, .bang th { padding: .5rem .75rem; } }
@@ -1597,7 +1598,7 @@ return { QRCode: req('./index'), ECL: req('./QRErrorCorrectLevel') };
 })();
 </script>
 <script>
-const { useState, useEffect, useMemo, useRef } = React;
+const { useState, useEffect, useMemo, useRef, useLayoutEffect } = React;
 // Tính khi cần: trả về hàm; chỉ tính ở lần gọi đầu và giữ kết quả tới khi deps đổi. Màn hình nào không dùng tới thì không tốn thời gian tính.
 // deps phải gồm MỌI dữ liệu mà fn đọc (thiếu => số liệu cũ).
 const useLazy = (fn, deps) => useMemo(() => { let done = false, v; return () => { if (!done) { v = fn(); done = true; } return v; }; }, deps);
@@ -1614,6 +1615,7 @@ const DEFAULT_API_URL = 'https://bhlovygyvpzxcxzuhukg.supabase.co/functions/v1/a
 // BẢN NHIỀU CỬA HÀNG (máy chủ Supabase, xem thư mục cloud/): cloud/dong-goi.py đổi thành true. Mọi chủ cửa hàng chung 1 app, 1 link; tên đăng nhập quyết định vào cửa hàng nào.
 const MULTI = true, PEEK_KEY = 'sb_publishable_o14kG9zAm-s6BLaxhFDTHA__ZEtbZgS';
 const NOI_GIU = MULTI ? 'máy chủ' : 'Google Sheet';
+const LA_IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.platform || '') && navigator.maxTouchPoints > 1), CHAM = () => { try { return matchMedia('(any-pointer: coarse)').matches; } catch (e) { return false; } }; // máy cảm ứng
 const isQl = s => !!(s && s.user && s.user.role === 'quanly'); // tài khoản quản lý app: chỉ có màn Cửa hàng, không có sổ riêng
 // Hỏi "có gì mới không" thẳng vào cơ sở dữ liệu, không tốn lượt gọi máy chủ. Lỗi thì app hỏi theo đường thường.
 async function hoiNhanh(apiUrl, k) {
@@ -1640,7 +1642,7 @@ const HAN_XEM = 7; // số ngày tối đa xem số liệu đã lưu trên máy 
 const DEMO_MODE = false;
 const TEST_BUILD = false;
 const EGGS_PER_DAY = 300;
-const APP_BUILD = 'bh-1.50'; // số bản hiện trong Cài Đặt — đổi mỗi lần đưa web lên, kể cả khi Code.gs giữ nguyên
+const APP_BUILD = 'bh-1.51'; // số bản hiện trong Cài Đặt — đổi mỗi lần đưa web lên, kể cả khi Code.gs giữ nguyên
 const BACKUP_VERSION = '3.0'; // kiểu file sao lưu JSON — không phải số bản của app (số bản = APP_BUILD)
 const APP_API = 'bh-1.43'; // app gửi kèm mỗi lần gọi; máy chủ bh-1.9 trở lên không cho app cũ hơn ghi sổ
 window.LOI.ban = APP_BUILD;
@@ -5470,6 +5472,86 @@ function App() {
         if (user && activeTab !== 'home' && !visibleTabs.some(t => t.id === activeTab)) setActiveTab('home');
     }, [user && user.role, activeTab]);
 
+    /* ---------- QUAY LẠI TAB TRƯỚC: vuốt từ cạnh trái, nút / cử chỉ quay lại của máy, nút Quay lại của trình duyệt ----------
+       Mọi cách đều đi qua lịch sử trang (history.back) rồi tới onPop, nên một lần vuốt chỉ lùi một lần.
+       Mỗi lần đổi tab thêm 1 mục { d: thứ tự, tab, prev: tab trước, u: phiên đăng nhập }. Mục d = 0 nằm dưới cùng để vuốt ở màn đầu không thoát app ngay. */
+    const navU = useMemo(() => { const t = (session && session.token) || ''; let x = 7; for (let i = 0; i < t.length; i++) x = (Math.imul(x, 31) + t.charCodeAt(i)) | 0; return t ? x : 0; }, [session && session.token]);
+    const nav = useRef(null), anhTab = useRef(new Map()), tabVe = useRef(activeTab), keo = useRef(null), cuonVe = useRef(null), nhapCat = useRef({}), fdOf = useRef(UI0.fdOf || (/^(nhap|xuat)$/.test(UI0.activeTab || '') ? UI0.activeTab : ''));
+    // Nhập Hàng và Đơn Hàng chung 1 ô nhớ (formData): cất phiếu đang gõ dở trước khi tab kia dùng, quay lại thì lấy ra
+    const catNhap = () => { if (fdOf.current) nhapCat.current[fdOf.current] = formData.id ? null : { f: formData, q: inputQty, m: inputMode }; };
+    const layNhap = t => { if (!/^(nhap|xuat)$/.test(t) || fdOf.current === t) return; catNhap(); const c = nhapCat.current[t]; setFormData(c ? c.f : blankTicket(t)); setInputQty(c ? c.q : ''); if (c) setInputMode(c.m); };
+    // Đang vẽ tab mới, trang vẫn còn là tab cũ: giữ vị trí cuộn và (máy cảm ứng) ảnh của tab cũ để hiện bên dưới lúc vuốt
+    if (tabVe.current !== activeTab) { tabVe.current = activeTab; const n = nav.current;
+        if (n && n.d && session && !keo.current) try { const m = { y: window.scrollY };
+            if (CHAM() && !LA_IOS) { m.el = document.getElementById('root').cloneNode(true); m.el.removeAttribute('id'); m.el.querySelectorAll('.fixed').forEach(e => e.remove()); }
+            anhTab.current.set(n.d, m); [...anhTab.current.keys()].forEach(k => { if (k > n.d || k < n.d - 5) anhTab.current.delete(k); }); } catch (e) { } }
+    const ghiNav = (st, them) => { try { history[them ? 'pushState' : 'replaceState'](st, ''); nav.current = st; } catch (e) { } };
+    useLayoutEffect(() => { if (/^(nhap|xuat)$/.test(activeTab)) fdOf.current = activeTab;
+        if (keo.current) keo.current.xong(); // trả trang về bình thường trước rồi mới cuộn
+        if (cuonVe.current !== null) { window.scrollTo(0, cuonVe.current); cuonVe.current = null; } }, [activeTab]);
+    useEffect(() => { if (window.top !== window) return; // trang thử nhiều máy (khung trong khung): không đụng lịch sử
+        let n = nav.current;
+        if (!n) { const cu = history.state; try { history.scrollRestoration = 'manual'; } catch (e) { }
+            if (cu && cu.bh && cu.d) nav.current = cu; else { ghiNav({ bh: 1, d: 0 }, false); ghiNav({ bh: 1, d: 1, tab: 'home', prev: '', u: navU }, true); }
+            n = nav.current; if (!n) return; }
+        if (n.u !== navU) { anhTab.current.clear(); nhapCat.current = {}; ghiNav({ bh: 1, d: n.d || 1, tab: activeTab, prev: '', u: navU }, !n.d); return; } // đăng nhập / đăng xuất: không lùi về màn của phiên trước
+        if (n.tab !== activeTab) ghiNav({ bh: 1, d: n.d + 1, tab: activeTab, prev: n.tab || '', u: navU }, true);
+    }, [activeTab, navU]);
+    const navFn = useRef({}); navFn.current = { thay: t => !!user && (t === 'home' || visibleTabs.some(x => x.id === t)), den: t => { layNhap(t); setActiveTab(t); setMobileNav(false); }, hoi: askConfirm, bao: showToast, u: navU, tab: activeTab };
+    useEffect(() => { if (window.top !== window) return;
+        const hopTren = () => [...document.querySelectorAll('#root .fixed.inset-0')].reduce((a, e) => !a || (+getComputedStyle(e).zIndex || 0) >= (+getComputedStyle(a).zIndex || 0) ? e : a, null);
+        const nghi = () => new Promise(r => setTimeout(r, 60));
+        // Đang mở hộp: quay lại chỉ đóng hộp, không đổi tab. Đã gõ dở trong hộp thì hỏi trước
+        const dongHop = async el => { if (el.getAttribute('role') === 'alertdialog') return;
+            if (el._go && el._go.isConnected && !(await navFn.current.hoi('Đóng mà không lưu phần đang nhập?', 'Đóng'))) return;
+            const nut = () => [...el.querySelectorAll('button:not([disabled])')], chu = b => (b.getAttribute('aria-label') || b.textContent || '').trim();
+            const hoi = el.querySelector('[data-dialog=ok]'); // hộp hỏi: quay lại nghĩa là Hủy
+            for (const f of hoi ? [() => nut().find(b => chu(b) === 'Hủy')] : [() => el, () => nut().find(b => /^Đóng/.test(chu(b))), () => nut().find(b => b.querySelector('.fa-xmark') && !b.textContent.trim() && !/xóa/i.test(chu(b))), () => nut().find(b => chu(b) === 'Hủy')]) {
+                const b = f(); if (!b) continue; b.click(); await nghi(); if (!el.isConnected) return; } };
+        const daGo = e => { const t = e.target, el = t && t.closest && t.closest('.fixed.inset-0'); if (!el) return; // nhớ chính ô đã gõ: hộp khác dùng lại khung này thì ô đó không còn
+            if (e.type === 'input') { if (!/^(Tìm|Gõ để tìm)/.test(t.placeholder || '')) el._go = t; } else { const l = t.closest('[role=listbox]'); if (l && t.closest('[role=option]')) el._go = l.parentElement; } };
+        const onPop = e => { const st = e.state, n = nav.current; if (!st || !st.bh || !n || st.d === n.d) return; const lui = st.d < n.d, F = navFn.current;
+            const el = lui && hopTren(); if (el) { history.go(n.d - st.d); dongHop(el); return; }
+            if (!st.d) { nav.current = st; F.bao('Quay lại lần nữa để thoát app'); return; }
+            if (st.u !== F.u || (F.u && !F.thay(st.tab))) { history.back(); return; }
+            nav.current = st; if (st.tab === F.tab) return;
+            if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+            if (lui) { const a = anhTab.current.get(st.d); cuonVe.current = a ? a.y : 0; }
+            F.den(st.tab); };
+        // Đang đứng ở mục dưới cùng (vừa nhắc "lần nữa để thoát") mà bấm dùng tiếp: thêm lại mục màn đang mở
+        const onClick = e => { daGo(e); const n = nav.current; if (n && !n.d) ghiNav({ bh: 1, d: 1, tab: navFn.current.tab, prev: '', u: navFn.current.u }, true); };
+        window.addEventListener('popstate', onPop); window.addEventListener('click', onClick, true); window.addEventListener('input', daGo, true);
+
+        // Vuốt kiểu iPhone. Máy iPhone / iPad đã có sẵn cử chỉ này nên để máy tự làm. Máy Android bật điều hướng bằng cử chỉ giữ riêng mép ngoài cùng: vuốt ở đó máy gọi "quay lại" và vào onPop
+        let t0 = null;
+        const root = document.getElementById('root'), html = document.documentElement;
+        const batDau = () => { const n = nav.current, a = anhTab.current.get(n.d - 1), nen = document.createElement('div'), mo = document.createElement('div'), k = { nen };
+            nen.setAttribute('aria-hidden', 'true'); nen.inert = true; nen.dataset.vuot = ''; nen.style.cssText = 'position:fixed;inset:0;z-index:0;overflow:hidden;background:var(--app-bg, var(--color-slate-50, #FBF7F2))';
+            if (a && a.el) nen.appendChild(a.el); mo.style.cssText = 'position:fixed;inset:0;background:#000;opacity:.12'; 
+            document.body.appendChild(nen); nen.scrollTop = a ? a.y : 0; document.body.appendChild(mo); k.mo = mo;
+            html.style.overflowX = 'clip'; root.style.cssText = 'position:relative;z-index:1;min-height:100vh;will-change:transform;background:var(--app-bg, var(--color-slate-50, #FBF7F2));box-shadow:-8px 0 24px rgb(0 0 0 / .18)';
+            k.ve = (x, ms) => { const w = window.innerWidth, c = ms ? `transform ${ms}ms cubic-bezier(.2,.8,.3,1), opacity ${ms}ms` : 'none'; root.style.transition = mo.style.transition = c; if (a && a.el) { a.el.style.transition = c; a.el.style.transform = `translateX(${(x / w - 1) * 25}%)`; }
+                root.style.transform = `translateX(${x}px)`; mo.style.opacity = .12 * (1 - x / w); };
+            k.xong = () => { if (keo.current !== k) return; keo.current = null; clearTimeout(k.tm); nen.remove(); mo.remove(); root.style.cssText = ''; html.style.overflowX = ''; if (a && a.el) a.el.style.cssText = ''; };
+            keo.current = k; return k; };
+        const thoi = () => { window.removeEventListener('touchmove', dong); window.removeEventListener('touchend', tha); window.removeEventListener('touchcancel', huy); t0 = null; };
+        const dong = e => { const t = e.touches[0]; if (!t0) return; if (e.touches.length > 1) { huy(); return; } const dx = t.clientX - t0.x, dy = t.clientY - t0.y;
+            if (!t0.k && !t0.hop) { if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return; if (dx < Math.abs(dy) * 1.2 || !e.cancelable) { thoi(); return; } if (hopTren()) t0.hop = true; else t0.k = batDau(); t0.x0 = t.clientX; }
+            if (e.cancelable) e.preventDefault(); const now = e.timeStamp; if (now > t0.t) { t0.v = (t.clientX - t0.lx) / (now - t0.t) * .6 + (t0.v || 0) * .4; t0.t = now; t0.lx = t.clientX; } t0.dx = Math.max(0, t.clientX - t0.x0); if (t0.k) t0.k.ve(t0.dx, 0); };
+        const ve0 = k => { k.ve(0, 200); k.tm = setTimeout(k.xong, 210); };
+        const huy = () => { const k = t0 && t0.k; thoi(); if (k) ve0(k); };
+        const tha = e => { const s = t0; thoi(); if (!s || !(s.k || s.hop)) return; const v = e.timeStamp - s.t > 80 ? 0 : s.v || 0, du = s.dx > window.innerWidth * .35 ? v > -.3 : s.dx > 30 && v > .45;
+            if (s.hop) { if (du) history.back(); return; } if (!du) { ve0(s.k); return; }
+            s.k.ve(window.innerWidth, 200); s.k.tm = setTimeout(() => { history.back(); s.k.tm = setTimeout(s.k.xong, 700); }, 200); };
+        const cham = e => { const t = e.touches[0], n = nav.current; if (t0) { if (e.touches.length > 1) huy(); return; }
+            if (LA_IOS || keo.current || e.touches.length !== 1 || t.clientX > 48 || !n || !n.d || (window.visualViewport && visualViewport.scale > 1.05)) return;
+            if (!n.prev && !hopTren()) return; if (e.target === document.activeElement && /^(INPUT|TEXTAREA)$/.test(e.target.tagName)) return;
+            for (let x = e.target; x && x !== document.body; x = x.parentElement) if (x.scrollLeft > 0) return;
+            t0 = { x: t.clientX, y: t.clientY, lx: t.clientX, t: e.timeStamp, dx: 0 };
+            window.addEventListener('touchmove', dong, { passive: false }); window.addEventListener('touchend', tha); window.addEventListener('touchcancel', huy); };
+        window.addEventListener('touchstart', cham, { passive: true });
+        return () => { thoi(); if (keo.current) keo.current.xong(); window.removeEventListener('popstate', onPop); window.removeEventListener('click', onClick, true); window.removeEventListener('input', daGo, true); window.removeEventListener('touchstart', cham); }; }, []);
+
     /* ---------- Phiếu nhập / xuất ---------- */
     // NCC dùng được cho kho wh (giữ lại NCC của phiếu đang sửa để không mất dữ liệu cũ)
     const suppliersFor = (wh, oldRec) => suppliers.filter(sp => supplierServes(sp, wh) || (oldRec && oldRec.type === 'nhap' && idOf(recPartner(L, oldRec)) === String(sp.id)));
@@ -5620,7 +5702,7 @@ function App() {
     // 1 loại trứng trên biểu mẫu phiếu nhập; rid = mã dòng đã lưu; raw = chữ trên bill chưa khớp loại nào
     const nhapLine = x => ({ key: newId() + Math.random().toString(36).slice(2, 6), rid: '', categoryId: idOf(categories[0]), qty: '', mode: 'day', price: '', raw: '', ...(x || {}) });
     const openTab = id => { locHomNay(id);
-        if (id === 'nhap' || id === 'xuat') { setFormData(blankTicket(id)); setInputQty(''); }
+        if (id === 'nhap' || id === 'xuat') { catNhap(); setFormData(blankTicket(id)); setInputQty(''); }
         if (id === 'khohang') { setOverviewStartDate(todayStr()); setOverviewEndDate(todayStr()); } // vào Kho Hàng: luôn mở ngày hôm nay
         const gBase = ghModal ? ghModal.prev : ghForm;
         if (ghModal) { setGhModal(null); setGhForm(gBase); }
@@ -6102,7 +6184,7 @@ function App() {
     };
     // Bấm vào thông báo của máy: mở đúng màn hình
     useEffect(() => { const go = t => { if (t && tabRef.current(t)) setActiveTab(t); };
-        try { const u = new URL(location.href), t = u.searchParams.get('mo'); if (t && loaded) { u.searchParams.delete('mo'); history.replaceState(null, '', u.href); go(t); } } catch (e) { }
+        try { const u = new URL(location.href), t = u.searchParams.get('mo'); if (t && loaded) { u.searchParams.delete('mo'); history.replaceState(history.state, '', u.href); go(t); } } catch (e) { }
         const SW = swOf(), on = e => { if (e.data && e.data.type === 'MO') go(e.data.tab); };
         if (!SW) return; SW.addEventListener('message', on); return () => SW.removeEventListener('message', on); }, [loaded]);
     const tabRef = useRef(null); tabRef.current = t => (t === 'duyet' && isAdmin) || (t === 'nvgiao' && !!user && user.role === 'giaohang');
@@ -6927,7 +7009,7 @@ function App() {
     const xemGiaoCu = ks => { xemHetNgay(); setOdView('giao'); setShipTab(ks.some(k => shipOf(k).state !== 'reported') ? 'assigned' : 'reported'); };
     const [ordPg, setOrdPg] = useState(0), [odView, setOdView] = useState(UI0.odView || 'tao');
     // Lưu trạng thái màn hình (nhẹ, chỉ vài ô) mỗi khi đổi; rời app thì lưu ngay
-    const uiSnap = () => ({ t: Date.now(), dv: 1, day: dayRef.current, activeTab, infoSubTab, nhView, odView, inputMode, inputQty, formData, od, orderView: orderView || null, seen: openForms.current });
+    const uiSnap = () => ({ t: Date.now(), dv: 1, day: dayRef.current, activeTab, infoSubTab, nhView, odView, inputMode, inputQty, formData, fdOf: fdOf.current, od, orderView: orderView || null, seen: openForms.current });
     const uiRef = useRef(null); uiRef.current = uiSnap;
     formIdsRef.current = () => [['f', 'records', formData.id], ...((ids, n) => Array.from({ length: Math.max(ids.length, n) }, (_, i) => ['f' + i, 'records', ids[i]]))((formData.id && formData.ids) || [], Object.keys(openForms.current).filter(k => /^f\d+$/.test(k)).length), ['p', 'payments', payModal && payModal.id], ['c', cashForm && cashForm.src === 'exp' ? 'expenses' : 'cashflows', cashForm && cashForm.id], ['g', 'records', ghForm && ghForm.id], ['g2', 'payments', ghForm && ghForm.id],
         ['k', 'records', ckForm && ckForm.id], ['n', 'cashflows', nvNop && nvNop.id], ['w', 'warehouses', whForm && whForm.id]].concat(Object.keys(masterForms).map(c => ['m' + c, c, masterForms[c] && masterForms[c].id]));

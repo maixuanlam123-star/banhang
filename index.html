@@ -1640,7 +1640,7 @@ const HAN_XEM = 7; // số ngày tối đa xem số liệu đã lưu trên máy 
 const DEMO_MODE = false;
 const TEST_BUILD = false;
 const EGGS_PER_DAY = 300;
-const APP_BUILD = 'bh-1.49'; // số bản hiện trong Cài Đặt — đổi mỗi lần đưa web lên, kể cả khi Code.gs giữ nguyên
+const APP_BUILD = 'bh-1.50'; // số bản hiện trong Cài Đặt — đổi mỗi lần đưa web lên, kể cả khi Code.gs giữ nguyên
 const BACKUP_VERSION = '3.0'; // kiểu file sao lưu JSON — không phải số bản của app (số bản = APP_BUILD)
 const APP_API = 'bh-1.43'; // app gửi kèm mỗi lần gọi; máy chủ bh-1.9 trở lên không cho app cũ hơn ghi sổ
 window.LOI.ban = APP_BUILD;
@@ -4519,8 +4519,10 @@ const MASTER_DEFS = {
 const UI_KEY = 'bh_ui';
 const UI0 = (() => { try { const u = JSON.parse(lsGet(UI_KEY) || 'null'); if (!u || Date.now() - (u.t || 0) >= 12 * 3600 * 1000) return {};
     // Mở lại app sang ngày khác: phiếu MỚI đang nhập dở mang ngày "hôm nay" cũ => đổi sang hôm nay (phiếu đang sửa / ngày tự chọn khác thì giữ)
-    const d0 = u.day || dayOf(new Date(u.t || 0)), d1 = todayStr(), roll = f => f && f.date === d0 && !f.id && !f.editKey ? { ...f, date: d1 } : f;
-    return d0 === d1 ? u : { ...u, od: roll(u.od), formData: roll(u.formData) }; } catch (e) { return {}; } })();
+    const d0 = u.day || dayOf(new Date(u.t || 0)), d1 = todayStr(), roll = f => d0 !== d1 && f && f.date === d0 && !f.id && !f.editKey ? { ...f, date: d1 } : f;
+    // Màn hình lưu từ bản trước bh-1.50: dòng chưa gõ số của phiếu mới đổi sang đơn vị mặc định mới (đơn: quả, nhập: dây)
+    const dv = (f, m) => !u.dv && f && f.lines && !f.id && !f.editKey ? { ...f, lines: f.lines.map(l => l.qty ? l : { ...l, mode: m }) } : f;
+    return { ...u, od: dv(roll(u.od), 'qua'), formData: dv(roll(u.formData), 'day') }; } catch (e) { return {}; } })();
 const NO_COLL = new Intl.Collator('vi', { numeric: true }); // so số phiếu (PN-9 trước PN-10); tạo 1 lần vì tạo mới rất chậm
 // Lưu / xóa phiếu xong ngay trên máy nên không hiện gì; chỉ việc phải chờ máy chủ quá nửa giây (khóa sổ, đổi mật khẩu, nhập file) mới hiện vòng chờ
 function BusyPill() {
@@ -5616,7 +5618,7 @@ function App() {
         ...(type === 'nhap' ? { lines: [nhapLine()] } : {})
     });
     // 1 loại trứng trên biểu mẫu phiếu nhập; rid = mã dòng đã lưu; raw = chữ trên bill chưa khớp loại nào
-    const nhapLine = x => ({ key: newId() + Math.random().toString(36).slice(2, 6), rid: '', categoryId: idOf(categories[0]), qty: '', mode: inputMode, price: '', raw: '', ...(x || {}) });
+    const nhapLine = x => ({ key: newId() + Math.random().toString(36).slice(2, 6), rid: '', categoryId: idOf(categories[0]), qty: '', mode: 'day', price: '', raw: '', ...(x || {}) });
     const openTab = id => { locHomNay(id);
         if (id === 'nhap' || id === 'xuat') { setFormData(blankTicket(id)); setInputQty(''); }
         if (id === 'khohang') { setOverviewStartDate(todayStr()); setOverviewEndDate(todayStr()); } // vào Kho Hàng: luôn mở ngày hôm nay
@@ -6879,7 +6881,7 @@ function App() {
     /* =================================================================
        ĐƠN HÀNG: tạo đơn nhiều mặt hàng · xem / gửi đơn cho khách (ảnh, in, sao chép)
        ================================================================= */
-    const blankLine = () => ({ key: newId(), categoryId: '', mode: 'day', qty: '', price: '' });
+    const blankLine = () => ({ key: newId(), categoryId: '', mode: 'qua', qty: '', price: '' });
     const blankOrder = () => ({ no: '', showShip: false, date: todayStr(), partnerId: '', buyerName: '', buyerPhone: '', buyerAddress: '', deliveryDate: '', deliveryAddress: '', notes: '', payMode: 'ondelivery', paid: '', payMethod: 'cash', discount: '', discMode: 'vnd', shipperId: '', warehouseId: '', lines: [blankLine()] });
     // Giảm giá cả đơn: tiền (đ) hoặc % trên tổng tiền hàng; không vượt quá tổng tiền hàng
     const orderDiscOf = (o, gross) => { const v = o.discMode === 'pct' ? (parseFloat(String(o.discount || '').replace(',', '.')) || 0) : parseVNNumber(o.discount); if (!(v > 0)) return 0;
@@ -6925,7 +6927,7 @@ function App() {
     const xemGiaoCu = ks => { xemHetNgay(); setOdView('giao'); setShipTab(ks.some(k => shipOf(k).state !== 'reported') ? 'assigned' : 'reported'); };
     const [ordPg, setOrdPg] = useState(0), [odView, setOdView] = useState(UI0.odView || 'tao');
     // Lưu trạng thái màn hình (nhẹ, chỉ vài ô) mỗi khi đổi; rời app thì lưu ngay
-    const uiSnap = () => ({ t: Date.now(), day: dayRef.current, activeTab, infoSubTab, nhView, odView, inputMode, inputQty, formData, od, orderView: orderView || null, seen: openForms.current });
+    const uiSnap = () => ({ t: Date.now(), dv: 1, day: dayRef.current, activeTab, infoSubTab, nhView, odView, inputMode, inputQty, formData, od, orderView: orderView || null, seen: openForms.current });
     const uiRef = useRef(null); uiRef.current = uiSnap;
     formIdsRef.current = () => [['f', 'records', formData.id], ...((ids, n) => Array.from({ length: Math.max(ids.length, n) }, (_, i) => ['f' + i, 'records', ids[i]]))((formData.id && formData.ids) || [], Object.keys(openForms.current).filter(k => /^f\d+$/.test(k)).length), ['p', 'payments', payModal && payModal.id], ['c', cashForm && cashForm.src === 'exp' ? 'expenses' : 'cashflows', cashForm && cashForm.id], ['g', 'records', ghForm && ghForm.id], ['g2', 'payments', ghForm && ghForm.id],
         ['k', 'records', ckForm && ckForm.id], ['n', 'cashflows', nvNop && nvNop.id], ['w', 'warehouses', whForm && whForm.id]].concat(Object.keys(masterForms).map(c => ['m' + c, c, masterForms[c] && masterForms[c].id]));
@@ -8426,7 +8428,7 @@ function App() {
     const nhapSwitch = () => subSwitch(nhView, setNhView, [['tao', 'fa-file-circle-plus', 'Tạo phiếu nhập'], ['ls', 'fa-clock-rotate-left', 'Lịch sử nhập']], 'Nhập hàng');
     /* ---------- BIỂU MẪU PHIẾU NHẬP: 1 phiếu nhiều loại trứng (formData.lines) ---------- */
     // Màn hình lưu từ bản cũ chưa có lines: dựng 1 dòng từ các ô cũ
-    const nhLines = () => formData.lines || [nhapLine({ key: 'cu', rid: formData.id ? String(formData.id) : '', categoryId: formData.categoryId || idOf(categories[0]), qty: inputQty, price: formData.price || '' })];
+    const nhLines = () => formData.lines || [nhapLine({ key: 'cu', rid: formData.id ? String(formData.id) : '', categoryId: formData.categoryId || idOf(categories[0]), qty: inputQty, mode: inputMode, price: formData.price || '' })];
     const setNhLines = fn => setFormData(f => ({ ...f, lines: fn(f.lines || nhLines()) }));
     const setNhLine = (key, o) => setNhLines(ls => ls.map(l => l.key === key ? { ...l, ...o } : l));
     const nhQtyOf = l => { const v = parseVNNumber(l.qty); return l.mode === 'day' ? v * EGGS_PER_DAY : v; };
@@ -8463,7 +8465,7 @@ function App() {
         if (!id) nhac.push({ o: 'categoryId', t: `Ghi là "${y.ten}". Hãy chọn loại hàng.`, c: 1 });
         if (!y.sl) nhac.push({ o: 'qty', t: 'Chưa rõ số lượng.', c: 1 }); else if (!dv) nhac.push({ o: 'qty', t: `Không ghi đơn vị, đang để ${y.sl < 200 ? 'dây' : 'quả'}.`, c: 1 });
         if (!price && id && loai === 'don') { price = lastPrice(id, kh); nhac.push(price ? { o: 'price', t: 'Không ghi giá, đang lấy giá lần trước.' } : { o: 'price', t: 'Chưa có giá.', c: 1 }); }
-        return { categoryId: id, qty: y.sl ? String(y.sl) : '', mode: dv || (y.sl >= 200 ? 'qua' : 'day'), price, nhac, doc: y.ten, docLoai: id, docDv: y.dv || '', docGia: y.gia || 0, docSl: y.sl || 0 }; });
+        return { categoryId: id, qty: y.sl ? String(y.sl) : '', mode: dv || ((y.sl ? y.sl >= 200 : loai === 'don') ? 'qua' : 'day'), price, nhac, doc: y.ten, docLoai: id, docDv: y.dv || '', docGia: y.gia || 0, docSl: y.sl || 0 }; });
     const qkTra = (p, tong) => { const t = p.tra || {}; return { kieu: t.kieu, tien: t.tien, ck: !!t.ck, thieu: t.kieu === 'mot_phan' && !t.tien, qua: t.kieu === 'mot_phan' && t.tien > tong }; };
     const qkPhieu = (loai, p) => {
         const hoc = qkHoc.current, nhac = [...(p.khong_ro || [])], nay = todayStr(), dongTxt = ls => ls.map(l => `${l.categoryId ? L.cat.byId[l.categoryId].name : l.doc || '?'} ${l.qty ? fmt(l.qty) : '?'} ${l.mode === 'day' ? 'dây' : 'quả'}${l.price ? ' × ' + fmt(l.price) : ''}`);
@@ -8689,9 +8691,10 @@ function App() {
             for (const r of gone) if (!(await removeItem('records', r.id, null, true))) return false;
             return true;
         }))) return;
-        rememberWh(formWh); setInputMode(lines[lines.length - 1].mode); if (!isEdit && formData.nn) qkXong('nhap', formData, lines); qkSach();
+        rememberWh(formWh); if (!isEdit && formData.nn) qkXong('nhap', formData, lines); qkSach();
         showToast(`${isEdit ? 'Đã cập nhật' : 'Đã lưu'} phiếu ${nhapNo(saved[0])}${many ? ` (${lines.length} loại trứng)` : ''}${savedNote(saved[0])}!`);
-        setFormData(isEdit ? blankTicket('nhap') : f => ({ ...f, nn: '', id: null, ids: null, ticketNo: generateTicketNo('nhap', [...saved, ...records]), notes: '', payTerm: 'later', paidAmt: '', payMethod: 'cash', lines: [nhapLine({ categoryId: String(lines[0].categoryId), mode: lines[0].mode })] }));
+        // lưu xong: biểu mẫu về đúng như lúc mới mở (giống Đơn Hàng); số phiếu tính cả phiếu vừa lưu
+        setFormData({ ...blankTicket('nhap'), ...(isEdit ? {} : { ticketNo: generateTicketNo('nhap', [...saved, ...records]) }) });
         if (!isEdit) { setViewMode('order'); setOrderView('N:' + saved[0].id); } // mở ảnh phiếu nhập để gửi / in
     };
     const renderNhapForm = () => {

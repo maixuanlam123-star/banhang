@@ -1681,7 +1681,7 @@ const HAN_XEM = 7; // số ngày tối đa xem số liệu đã lưu trên máy 
 const DEMO_MODE = false;
 const TEST_BUILD = false;
 const EGGS_PER_DAY = 300;
-const APP_BUILD = 'bh-1.60'; // số bản hiện trong Cài Đặt — đổi mỗi lần đưa web lên, kể cả khi Code.gs giữ nguyên
+const APP_BUILD = 'bh-1.61'; // số bản hiện trong Cài Đặt — đổi mỗi lần đưa web lên, kể cả khi Code.gs giữ nguyên
 const BACKUP_VERSION = '3.0'; // kiểu file sao lưu JSON — không phải số bản của app (số bản = APP_BUILD)
 const APP_API = 'bh-1.43'; // app gửi kèm mỗi lần gọi; máy chủ bh-1.9 trở lên không cho app cũ hơn ghi sổ
 window.LOI.ban = APP_BUILD;
@@ -3350,7 +3350,7 @@ const GOI_MAX = () => window.__GOI_MAX || 14000000, GOI_TOT = () => window.__GOI
 const loiMang = (nd, action) => { if (navigator.onLine !== false && document.visibilityState === 'visible') window.LOI.ghi(`${nd} (việc: ${action})`, ''); };
 // App nhiều cửa hàng: rời 1 cửa hàng là tải lại trang, để câu trả lời còn đang trên đường của cửa hàng cũ không lọt sang cửa hàng vừa mở.
 // Từ lúc bắt đầu rời tới lúc trang tải lại, mọi câu trả lời về muộn đều bị bỏ.
-const CAP_NHAT = { ban: null, luu: null }; // App gắn vào: ban() = đang có việc dở, chưa được tải lại; luu() = cất màn hình đang mở
+const CAP_NHAT = { ban: null, luu: null, nha: null }; // App gắn vào: ban() = đang có việc dở, chưa được tải lại; luu() = cất màn hình đang mở
 const ROI = { on: false }, treo = () => new Promise(() => { });
 async function remoteCall(url, action, payload, token) {
     if (!MULTI) return remoteCall0(url, action, payload, token);
@@ -8774,6 +8774,7 @@ function App() {
     // Cho phần tự lên bản mới (cuối tệp) biết lúc nào chưa được tải lại trang
     CAP_NHAT.ban = () => ROI.on || busy || saving1 || !!dialog || tabBlockedRef.current || outboxRisk || flushing.current || !!grpRef.current || inflight.current.size > 0 || outboxRef.current.some(o => !o.error)
         || (!!outboxKey && !obBox.current.ready) || qkBusy || !!qkText || !!qkMsg || !!cashForm.amount || Object.values(qkDs).some(l => l && l.length);
+    CAP_NHAT.nha = () => activeTab === 'home';
     CAP_NHAT.luu = () => !session || lsSet(UI_KEY, JSON.stringify(uiRef.current()));
     const qkFile = useRef(null), qkCam = useRef(null), qkRun = useRef(0), qkPaste = useRef(null), qkHoc = useRef({}), qkLan = useRef(0), qkNguon = useRef({}), qkNay = useRef({});
     const qkTk = useRef(''); qkTk.current = session ? session.token : '';
@@ -10552,12 +10553,12 @@ if (swOf() && /^(https:|http:\/\/(localhost|127\.0\.0\.1))/.test(location.href))
     navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.type === 'BAN_LUU') { window.__banLuu = 1; window.dispatchEvent(new Event('bh-ban-luu')); } });
     window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => { }); });
 }
-/* TỰ LÊN BẢN MỚI (bh-1.57). ban.json nằm cạnh index.html, ghi số bản đang phát hành. Hỏi lúc mở app, lúc quay lại app, lúc có mạng lại và 10 phút một lần.
+/* TỰ LÊN BẢN MỚI (bh-1.57). ban.json nằm cạnh index.html, ghi số bản đang phát hành. Hỏi lúc mở app, lúc quay lại app, lúc có mạng lại và 1 phút một lần.
    Có bản số lớn hơn: tải sẵn trang mới, rồi đợi lúc rảnh mới tải lại. Không tải lại khi: đang mở hộp, đang gõ dở, còn phiếu chưa gửi, đang chụp / chọn ảnh, app đang ẩn, vừa chạm màn hình.
    Chỉ lên số lớn hơn: muốn quay lui thì phát hành bản cũ với số bản mới. */
 if (MULTI && /^https?:$/.test(location.protocol) && window.top === window) (() => {
     const so = b => { const m = /^bh-(\d+)\.(\d+)$/.exec(b || ''); return m ? m[1] * 10000 + +m[2] : 0; }, O_THU = nsKey('bh_thu_ban');
-    let hoiLuc = 0, dangHoi = false, moi = '', cham = 0, hien = Date.now(), anh = 0, hen = 0; const go = new Set();
+    let hoiLuc = 0, dangHoi = 0, moi = '', cham = 0, hien = Date.now(), anh = 0, hen = 0; const go = new Set();
     const daGo = e => { const t = e.target; if (!t || !t.tagName) return;
         if (t.type === 'file') { anh = Date.now(); return; }
         if (e.type === 'click') { const l = t.closest('[role=option]') && t.closest('[role=listbox]'); if (l && l.parentElement) go.add(l.parentElement); return; }
@@ -10567,27 +10568,30 @@ if (MULTI && /^https?:$/.test(location.protocol) && window.top === window) (() =
     // Ô đã gõ còn trên màn (ô chữ đã xóa trống thì thôi)
     const conGo = () => { go.forEach(e => { if (!e.isConnected) go.delete(e); }); return [...go].some(e => !/^(INPUT|TEXTAREA)$/.test(e.tagName) || /^(checkbox|radio)$/.test(e.type) || e.value !== ''); };
     const ranh = () => { const n = Date.now();
-        return document.visibilityState === 'visible' && n - cham > (n - hien < 15000 ? 1500 : 30000) && n - anh > 120000
+        return document.visibilityState === 'visible' && n - cham > (n - hien < 15000 || (CAP_NHAT.nha && CAP_NHAT.nha()) ? 1000 : 30000) /* vừa mở app hoặc đang ở trang chủ: 1 giây; đang xem màn khác: 30 giây, vì tải lại là mất bộ lọc, chỗ đang cuộn */ && n - anh > 120000
             && !document.querySelector('#root .fixed.inset-0') && !conGo() && !(CAP_NHAT.ban && CAP_NHAT.ban()); };
     const len = () => { if (!moi || !ranh() || (CAP_NHAT.luu && !CAP_NHAT.luu())) return;
         try { sessionStorage.setItem(O_THU, JSON.stringify({ b: moi, t: Date.now() })); sessionStorage.setItem(nsKey('bh_len_ban'), moi); } catch (e) { return; } // không nhớ được lần thử thì thôi, tránh tải lại mãi
         clearInterval(hen); location.reload(); };
     const hoi = async () => {
-        if (moi || dangHoi || document.visibilityState !== 'visible' || Date.now() - hoiLuc < 5000) return; dangHoi = true; hoiLuc = Date.now();
+        if (moi || dangHoi || document.visibilityState !== 'visible' || Date.now() - hoiLuc < 3000) return; const lan = dangHoi = hoiLuc = Date.now();
+        // Máy ngủ giữa chừng (iPad, iPhone) thì lượt hỏi có thể treo mãi: quá hạn là bỏ
+        const ac = new AbortController(); let han = setTimeout(() => ac.abort(), 10000);
         try {
-            const r = await fetch(new URL('./ban.json?t=' + hoiLuc, location.href).href, { cache: 'no-store' }), b = r.ok ? String((await r.json()).ban || '') : '';
+            const r = await fetch(new URL('./ban.json?t=' + hoiLuc, location.href).href, { cache: 'no-store', signal: ac.signal }), b = r.ok ? String((await r.json()).ban || '') : '';
             let thu = null; try { thu = JSON.parse(sessionStorage.getItem(O_THU)); } catch (e) { }
             if (so(b) > so(APP_BUILD) && !(thu && thu.b === b && Date.now() - thu.t < 600000)) { // vừa thử bản này mà chưa lên được: 10 phút sau mới thử lại
-                const u = location.origin + location.pathname, x = await fetch(u, { cache: 'reload' });
+                clearTimeout(han); han = setTimeout(() => ac.abort(), 90000);
+                const u = location.origin + location.pathname, x = await fetch(u, { cache: 'reload', signal: ac.signal });
                 // Máy chủ trang web có thể đã có ban.json mới mà trang còn cũ: phải đúng số bản mới nhận
                 if (x.ok && (await x.clone().text()).includes("const APP_BUILD = '" + b + "'")) {
                     try { const c = await caches.open('bhv3|' + new URL('./', location.href).href); await c.put(u, x); } catch (e) { } // cất sẵn cho sw.js: mạng chậm vẫn mở đúng bản mới
-                    moi = b; hen = setInterval(len, 1000); len(); } }
+                    if (!moi) { moi = b; hen = setInterval(len, 300); len(); } } }
         } catch (e) { } // mất mạng: lần sau hỏi lại
-        dangHoi = false; };
-    const ve = () => { if (document.visibilityState === 'visible') { hien = Date.now(); hoi(); } };
+        clearTimeout(han); if (dangHoi === lan) dangHoi = 0; };
+    const ve = () => { if (document.visibilityState === 'visible') { hien = Date.now(); if (dangHoi && hien - dangHoi > 5000) dangHoi = 0; hoi(); } };
     document.addEventListener('visibilitychange', ve); window.addEventListener('pageshow', e => { if (e.persisted) ve(); }); window.addEventListener('online', hoi);
-    setInterval(hoi, 600000); setTimeout(hoi, 1500);
+    setInterval(hoi, 60000); hoi();
 })();
 </script>
 </body>

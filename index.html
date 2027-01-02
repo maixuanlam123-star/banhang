@@ -1640,7 +1640,7 @@ const HAN_XEM = 7; // số ngày tối đa xem số liệu đã lưu trên máy 
 const DEMO_MODE = false;
 const TEST_BUILD = false;
 const EGGS_PER_DAY = 300;
-const APP_BUILD = 'bh-1.48'; // số bản hiện trong Cài Đặt — đổi mỗi lần đưa web lên, kể cả khi Code.gs giữ nguyên
+const APP_BUILD = 'bh-1.49'; // số bản hiện trong Cài Đặt — đổi mỗi lần đưa web lên, kể cả khi Code.gs giữ nguyên
 const BACKUP_VERSION = '3.0'; // kiểu file sao lưu JSON — không phải số bản của app (số bản = APP_BUILD)
 const APP_API = 'bh-1.43'; // app gửi kèm mỗi lần gọi; máy chủ bh-1.9 trở lên không cho app cũ hơn ghi sổ
 window.LOI.ban = APP_BUILD;
@@ -3568,6 +3568,14 @@ const LBL = 'block text-xs font-bold text-slate-500 uppercase mb-1';
 /* ---------- Đọc tin nhắn báo trứng của trại: chỉ lấy ngày, trứng trắng, trứng đỏ (phiếu nhập) ---------- */
 const noAccent = t => String(t || '').toLowerCase().replace(/đ/g, 'd').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 // Trả { date, future, white, red, many: { date, white, red } }. Số không chắc của loại nào thì để null (người dùng tự gõ), không đoán.
+// Dây lẻ đổi hết ra quả, vì ô số lượng chỉ nhận số nguyên: "2,5 dây" = "2 dây rưỡi" = 750 quả, "nửa dây" = 150 quả; "10d" là 10 dây (từ 500 trở lên thì "d" là đồng)
+function doiDay(s) { // s: chữ đã bỏ dấu
+    const q = n => ` ${Math.round(n * EGGS_PER_DAY)} qua `;
+    return s.replace(/(?<![\d.,])(\d{1,3})\s*d(?![a-z\d])/g, (m, a) => +a < 500 ? a + ' day' : m)
+        .replace(/(?<![\d.,])(\d{1,4})\s*(?:day\s*ruoi|ruoi\s*day)(?![a-z])/g, (m, a) => q(+a + .5))
+        .replace(/(?<![a-z\d])nua\s*day(?![a-z])/g, q(.5))
+        .replace(/(?<![\d.,])(\d{1,4})[.,](\d{1,2})\s*day(?![a-z])/g, (m, a, b) => q(Number(a + '.' + b)));
+}
 function readEggMsg(text, today) {
     const out = { date: null, future: '', white: null, red: null, many: {} };
     let s = String(text || '').normalize('NFC').toLowerCase().replace(/[\u200b-\u200f\ufeff]/g, '').replace(/[\u00a0\u2000-\u200a\u202f]/g, ' ');
@@ -3600,7 +3608,7 @@ function readEggMsg(text, today) {
     s = s.replace(/\d{1,2}\s*[:h]\s*\d{2}(?!\d)/g, ' ').replace(/\([^()]*(?:\bday\b|%)[^()]*\)/g, m => /\btrang\b|\bdo\b/.test(m) ? m : ' ');
     s = s.replace(/\d+(?:[.,]\d+)*\s*%/g, ' % ');
     const num = t => Number(t.replace(/[.,]/g, ''));
-    s = s.replace(/(\d{1,3}(?:[.,]\d{3})+(?!\d)|\d+)\s*day(?![a-z])(?:\s*(?:le|va|\+)?\s*(\d{1,3})(?![\d.,]*\d)(?=\s*(?:qua|trung)?))?/g, (m, a, b) => ` ~${num(a) * EGGS_PER_DAY + (b ? +b : 0)} `); // "113 dây 200 quả"
+    s = doiDay(s).replace(/(\d{1,3}(?:[.,]\d{3})+(?!\d)|\d+)\s*day(?![a-z])(?:\s*(?:le|va|\+)?\s*(\d{1,3})(?![\d.,]*\d)(?=\s*(?:qua|trung)?))?/g, (m, a, b) => ` ~${num(a) * EGGS_PER_DAY + (b ? +b : 0)} `); // "113 dây 200 quả"
     s = s.replace(/\b(?:nha|chuong|khu|trai|lo|day|tang|qn|lt|th|dot|ca)\s*(?:so\s*)?\d{1,2}(?![\d.,]*\d)/g, ' ');
     s = s.replace(/(?<![\d.,])\d+(?:[.,]\d+)?\s*(?:kg|tan|bao|lit|gam|g|tuan|tuoi|vi|khay|thung|do c)\b/g, ' ');
     s = s.replace(/(?<![\d.,~])\d+[.,]\d{1,2}(?![\d])(?![.,]\d)/g, ' ');
@@ -3676,7 +3684,7 @@ function readBill(text, cats) {
     keys.sort((a, b) => b[0].length - a[0].length);
     const val = t => Number(t.replace(/[.,]/g, '')), out = [], skip = []; let wait = null, flip = false;
     String(text || '').split(/\r?\n|;|,(?!\d)/).forEach(raw0 => {
-        const raw = raw0.replace(/\s+/g, ' ').trim(); let t = ' ' + N(raw0).replace(/\d{1,2}\s*[\/-]\s*\d{1,2}(?:\s*[\/-]\s*\d{2,4})?/g, ' ') + ' ';
+        const raw = raw0.replace(/\s+/g, ' ').trim(); let t = ' ' + doiDay(N(raw0)).replace(/\d{1,2}\s*[\/-]\s*\d{1,2}(?:\s*[\/-]\s*\d{2,4})?/g, ' ') + ' ';
         if (!t.trim()) return;
         if (/so luong/.test(t) && /gia/.test(t) && !/\d/.test(t)) { flip = t.indexOf('gia') < t.indexOf('so luong'); return; }
         if (/\b(tong|cong|con no|da tra|thanh toan|giam gia|dien thoai|so tai khoan|stk|dia chi)\b/.test(t)) { wait = null; return; }
@@ -3706,12 +3714,12 @@ const chuTim = t => noAccent(String(t || '').normalize('NFC')).replace(/[^a-z0-9
 const XUNG = /^(?:anh|chi|co|chu|bac|cau|mo|di|ong|ba|em|a|c|dai ly|tap hoa|cua hang|quan|shop|nha hang|trai trung|trai ga|trai|ncc|nha cung cap|khach hang|khach)\s+/;
 const boXung = t => { let s = t, u; while ((u = s.replace(XUNG, '')) !== s && u) s = u; return s; };
 // Tiền: "200k", "1tr2", "1,5 triệu", "2tr350", "1.200.000", "500 nghìn". Trả { v, don: có chữ đơn vị tiền }
-const TIEN_RX = '(?<![\\d.,])(\\d+(?:[.,]\\d+)*)\\s*(?:(trieu|tr|cu)\\s*(\\d{1,3})?|(k|nghin|ngan|ng)\\s*(\\d{1,3})?|(d|dong|vnd|vnđ))?(?![a-z\\d])';
+const TIEN_RX = '(?<![\\d.,])(\\d+(?:[.,]\\d+)*)\\s*(?:(trieu|tr|cu)\\s*(\\d{1,3}|ruoi(?![a-z]))?|(k|nghin|ngan|ng)\\s*(\\d{1,3})?|(d|dong|vnd|vnđ))?(?![a-z\\d])';
 function tienVN(m) { // m: kết quả khớp của TIEN_RX
     const [, a, tr, tr2, k, k2, d] = m, le = (x, n) => x ? Number(x.padEnd(n, '0').slice(0, n)) : 0;
     const nhom = /^\d{1,3}(?:[.,]\d{3})+$/.test(a), v = nhom ? Number(a.replace(/[.,]/g, '')) : Number(a.replace(',', '.'));
     if (!Number.isFinite(v)) return null;
-    if (tr) return { v: Math.round((nhom ? Number(a.replace(',', '.')) : v) * 1e6) + le(tr2, 6), don: 1 };
+    if (tr) return { v: Math.round((nhom ? Number(a.replace(',', '.')) : v) * 1e6) + (tr2 === 'ruoi' ? 5e5 : le(tr2, 6)), don: 1 };
     if (k) return { v: Math.round(v * 1000) + le(k2, 3), don: 1 };
     return { v: Math.round(v), don: d ? 1 : 0 };
 }
@@ -3762,13 +3770,15 @@ function docDon(text, { cats, cuss, hoc, today }) {
     s = s.replace(/(?<!\d)(?:\+?84|0)[ .-]?\d(?:[ .-]?\d){8}(?!\d)/g, m => { if (!p.sdt) p.sdt = '0' + m.replace(/\D/g, '').replace(/^(84|0)/, ''); return ' '; });
     const ng = tachNgay(s, today); s = ng.s;
     ng.ds.forEach(x => { if (/giao|ship/.test(x.truoc) || x.d > today) p.ngay_giao = p.ngay_giao || x.d; else p.ngay = p.ngay || x.d; });
-    s = s.replace(/\([^()]*\bday\b[^()]*\)/g, ' ').replace(/\d+(?:[.,]\d+)?\s*%/g, ' ');
+    s = doiDay(s.replace(/\([^()]*\bday\b[^()]*\)/g, ' ').replace(/\d+(?:[.,]\d+)?\s*%/g, ' '));
+    { const la = s.match(/\d+\s*(?:khay|vi|thung|hop|ta|chuc)(?![a-z])/); if (la) p.khong_ro.push(`Ghi "${la[0].replace(/\s+/, ' ')}", app chỉ tính theo dây và quả`); }
+    if (/\b(?:tra hang|tra lai hang|hang tra|huy don|huy|doi hang|bot|giam gia|giam)\b/.test(s)) p.khong_ro.push('Tin có nói trả hàng, hủy, đổi hoặc bớt tiền, app chưa tính phần này');
     // Tiền khách trả: phải có chữ "trả / ck / cọc…" đứng cạnh số tiền có đơn vị hoặc từ 10.000 trở lên
     const coCk = /\b(ck|chuyen khoan|banking|bank)\b/.test(s), T = new RegExp(TIEN_RX);
     s = s.replace(/\b(?:no|con no)\s*(?:lai|cu)?\s*:?\s*(?=\d)[\d.,]+\s*(?:trieu|tr\d*|k|nghin|ngan)\b/g, ' ');
     s = s.replace(new RegExp('\\b(?:da |dua |khach )?(?:ck|chuyen khoan|tra|coc|dat coc|dua|tt|thanh toan)\\s*(?:truoc|roi)?\\s*:?\\s*' + TIEN_RX + '(?!\\s*(?:day|qua|trung|vi|khay))\\s*(?:truoc|roi)?', 'g'), m => { const t = tienVN(T.exec(m.replace(/^\D+/, ''))); if (!t || (!t.don && t.v < 10000) || t.v < 1000) return m; p.tra = { kieu: 'mot_phan', tien: t.v, ck: coCk }; return ' | '; });
     if (!p.tra.kieu) { if (/\b(?:tra du|da tra|tra roi|tt du|thanh toan du|da thanh toan|da tt|ck du|ck roi|da ck|da chuyen khoan|chuyen khoan roi)\b/.test(s)) p.tra = { kieu: 'du', tien: null, ck: coCk }; else if (/\b(?:ghi no|ghi so|cho no|chua tra|no)\b(?!\s*(?:i|ng))/.test(s)) p.tra.kieu = 'no'; }
-    s = s.replace(/\b(?:ck|chuyen khoan)\b/g, ' ');
+    s = s.replace(/\b(?:ck|chuyen khoan)\b/g, ' ').replace(/(\d)\s*(?:dong|vnd|d)(?![a-z\d])/g, '$1 '); // "2.450đ": tới đây chữ đồng không còn cần
     // Loại hàng → dấu hiệu «số thứ tự»
     const gap = [], goi = goiHang(cats, hoc);
     goi.forEach(([k, id]) => { s = s.replace(new RegExp('(^|[^a-z0-9«])(?:trung\\s+)?' + k.replace(/ /g, '[\\s-]*') + '(?![a-z0-9])', 'g'), (m, a) => { gap.push({ id, ten: k }); return `${a} «${gap.length - 1}» `; }); });
@@ -3825,7 +3835,7 @@ function docChi(text, { ten, hoc, today }) {
         let n = g ? t.slice(0, g.i) + ' ' + t.slice(g.i + g.n) : t; n = n.replace(/(?<![\p{L}])(?:chuyển khoản|chuyen khoan|ck|tiền mặt|tien mat|hết|het|đồng|vnđ|vnd|chi|trả)(?![\p{L}])/giu, ' ').replace(/[:=\-–.()|]+/g, ' ').replace(/\s+/g, ' ').trim();
         if (!g) { if (/\p{L}{2}/u.test(n)) cho = n; return; }
         if (!n && cho) n = cho; cho = ''; const kr = []; let v = g.v; if (!g.don && v < 1000) { if (v < 10) return; v *= 1000; kr.push(`"${raw.trim().slice(0, 40)}" đang hiểu là ${fmt(v)} đ`); }
-        if (v <= 0 || v > 1e10) return; out.push(khoan(n, { tien: v, ck, ngay, khong_ro: kr }));
+        if (!g.don && g.v >= 1000 && g.v < 10000) kr.push(`"${raw.trim().slice(0, 40)}" đang hiểu là ${fmt(v)} đ`); if (/(?<![a-z])x\s*\d+\s*$/.test(s)) kr.push('có phép nhân, app chưa nhân'); if (v <= 0 || v > 1e10) return; out.push(khoan(n, { tien: v, ck, ngay, khong_ro: kr }));
     });
     return out;
 }
@@ -5616,6 +5626,8 @@ function App() {
         setMobileNav(false);
     };
 
+    // Ô số lượng chỉ nhận số chẵn: gõ "2,5" dây thì dấu phẩy bị bỏ thành 25 dây. Chặn ngay ở dấu phẩy và chỉ cách ghi đúng
+    const gonSo = (v, mode, ok) => { if (mode === 'day' && /,|\.$/.test(v)) showToast('Ô này chỉ nhận số dây chẵn. Có dây lẻ thì chọn Quả, ví dụ 2 dây rưỡi là 750 quả.', 'error'); else ok(v); };
     const ticketType = () => activeTab === 'xuat' && formData.toStaff ? 'xuatnv' : activeTab;
     const calculatedTotalQua = () => { const v = parseVNNumber(inputQty); return inputMode === 'day' ? v * EGGS_PER_DAY : v; };
     const calculatedTotalPrice = () => ticketType() === 'xuatnv' ? 0 : calculatedTotalQua() * parseVNNumber(formData.price);
@@ -5876,7 +5888,7 @@ function App() {
                         return h('div', { key: cid, className: `p-2.5 flex items-center gap-2 ${over ? 'bg-rose-50' : ''}` },
                             h('div', { className: 'flex-1 min-w-0' }, h('b', { className: 'block text-sm text-slate-800 truncate' }, catLabelOf(c)),
                                 h('span', { className: `text-xs font-semibold ${over ? 'text-rose-600' : 'text-emerald-700'}` }, (over ? '⚠ Chỉ còn ' : 'Còn ') + dayText(Math.max(0, av)))),
-                            h('input', { type: 'text', inputMode: 'numeric', placeholder: '0', 'aria-label': 'Chuyển ' + catLabelOf(c), value: formatVNNumberInput(f.qty[cid] || ''), onChange: e => set({ qty: { ...f.qty, [cid]: e.target.value } }),
+                            h('input', { type: 'text', inputMode: 'numeric', placeholder: '0', 'aria-label': 'Chuyển ' + catLabelOf(c), value: formatVNNumberInput(f.qty[cid] || ''), onChange: e => gonSo(e.target.value, f.mode, v => set({ qty: { ...f.qty, [cid]: v } })),
                                 className: 'w-24 h-11 px-3 rounded-xl border border-slate-200 bg-white text-right font-bold text-amber-700' }),
                             h('span', { className: 'w-8 text-xs font-semibold text-slate-500' }, f.mode === 'day' ? 'dây' : 'quả')); }))
                         : h('p', { className: 'p-3 rounded-xl bg-slate-50 text-sm text-slate-500' }, `${whName(L, f.from)} không còn hàng để chuyển vào ngày này.`)),
@@ -8155,7 +8167,7 @@ function App() {
             h('div', { className: 'col-span-6 md:col-span-5 grid grid-cols-[minmax(0,1fr)_4.75rem] min-[400px]:grid-cols-[minmax(0,1fr)_6rem] md:grid-cols-[minmax(0,1fr)_8rem] gap-2' },
                 h('div', null, head('Số lượng'),
                     h('div', { className: 'flex gap-1.5' },
-                        h('input', { type: 'text', inputMode: 'numeric', placeholder: '0', 'aria-label': `Số lượng dòng ${n}`, value: formatVNNumberInput(l.qty), onChange: e => set({ qty: e.target.value }), className: CTL + ' min-w-0 font-bold text-amber-700 text-right' }),
+                        h('input', { type: 'text', inputMode: 'numeric', placeholder: '0', 'aria-label': `Số lượng dòng ${n}`, value: formatVNNumberInput(l.qty), onChange: e => gonSo(e.target.value, l.mode, v => set({ qty: v })), className: CTL + ' min-w-0 font-bold text-amber-700 text-right' }),
                         unitToggle(l.mode, v => set({ mode: v }), 'shrink-0 min-[400px]:min-w-[88px]'))),
                 h('div', null, head('Giá/quả'),
                     h('input', { type: 'text', inputMode: 'numeric', placeholder: '0', 'aria-label': `Giá dòng ${n}`, value: formatVNNumberInput(l.price), onChange: e => set({ price: e.target.value }), className: CTL + ' font-bold text-right' }))),
@@ -8432,6 +8444,7 @@ function App() {
     const [qkText, setQkText] = useState(''), [qkOpen, setQkOpen] = useState(false), [qkMsg, setQkMsg] = useState(null), [qkBusy, setQkBusy] = useState(false); // qkMsg: { t, bad }
     const [qkDs, setQkDs] = useState({}), [qkAi, setQkAi] = useState(null), [qkBanKhoa, setQkBanKhoa] = useState(false); // qkDs: { don | nhap | chi: [phiếu đọc được, chờ lưu] }
     const qkFile = useRef(null), qkCam = useRef(null), qkRun = useRef(0), qkPaste = useRef(null), qkHoc = useRef({}), qkLan = useRef(0), qkNguon = useRef({}), qkNay = useRef({});
+    const qkTk = useRef(''); qkTk.current = session ? session.token : '';
     const qkLoai = () => activeTab === 'nhap' ? 'nhap' : activeTab === 'xuat' ? 'don' : ['chiphi', 'dongtien', 'nvchi'].includes(activeTab) ? 'chi' : '';
     const qkSach = () => { qkRun.current++; setQkBusy(false); setQkText(''); setQkMsg(null); setQkOpen(false); };
     const quickReset = qkSach;
@@ -8558,8 +8571,9 @@ function App() {
     useEffect(() => { qkSach(); }, [activeTab]);
     useEffect(() => { setQkDs({}); qkHoc.current = {}; qkLan.current = 0; setQkAi(null); }, [session && session.token]);
     // Những gì cửa hàng này đã dạy app (cách gọi khách, loại hàng, khoản chi) và đã nối Gemini chưa
-    useEffect(() => { if (!MULTI || !isRemote || !session || !user || viewOnly || !(qkLoai() || activeTab === 'cauhinh') || Date.now() - qkLan.current < 300000) return; qkLan.current = Date.now(); let bo = false;
-        api('hocLay', {}).then(r => { if (bo) return; qkHoc.current = { ...((r && r.tu) || {}), ...qkHoc.current }; setQkAi((r && r.ai) || null); }, () => { qkLan.current = 0; }); return () => { bo = true; }; }, [activeTab, session && session.token]);
+    useEffect(() => { if (!MULTI || !isRemote || !session || !user || viewOnly || !(qkLoai() || activeTab === 'cauhinh') || Date.now() - qkLan.current < 300000) return; qkLan.current = Date.now(); const tk = session.token;
+        api('hocLay', {}).then(r => { if (tk !== qkTk.current) return; // đã sang tài khoản khác. Chỉ đổi mục thì vẫn nhận, không thì 5 phút sau mới biết là đã nối Gemini
+            qkHoc.current = { ...((r && r.tu) || {}), ...qkHoc.current }; setQkAi((r && r.ai) || null); }, () => { qkLan.current = 0; }); }, [activeTab, session && session.token]);
     /* ---- Học cách đọc: so chữ đọc được với phiếu đã lưu, chỗ nào người dùng sửa thì lần sau hiểu đúng như vậy ---- */
     const qkXong = (loai, f, lines) => {
         const key = f.nn, g = qkNguon.current[key]; setQkDs(o => o[loai] ? { ...o, [loai]: o[loai].filter(x => x.key !== key) } : o); if (!g) return; delete qkNguon.current[key];
@@ -8775,7 +8789,7 @@ function App() {
                 h('div', { className: 'col-span-2 grid grid-cols-[minmax(0,1fr)_6rem] md:grid-cols-[minmax(0,1fr)_9rem] gap-2' },
                 h('div', null, lbl('Số lượng'),
                     h('div', { className: 'flex gap-1.5' },
-                        h('input', { type: 'text', inputMode: 'numeric', placeholder: '0', value: formatVNNumberInput(inputQty), onChange: e => setInputQty(e.target.value), className: 'w-full h-11 px-3 rounded-xl border border-slate-200 bg-white text-[15px] focus:outline-none focus:ring-2 focus:ring-blue-400' + ' font-bold text-amber-700 text-right min-w-0' }),
+                        h('input', { type: 'text', inputMode: 'numeric', placeholder: '0', value: formatVNNumberInput(inputQty), onChange: e => gonSo(e.target.value, inputMode, setInputQty), className: 'w-full h-11 px-3 rounded-xl border border-slate-200 bg-white text-[15px] focus:outline-none focus:ring-2 focus:ring-blue-400' + ' font-bold text-amber-700 text-right min-w-0' }),
                         unitToggle(inputMode, setInputMode, 'min-w-[88px] shrink-0')),
                     convText(inputMode, inputQty) ? h('p', { className: 'text-[11px] text-amber-700 mt-0.5 font-bold' }, convText(inputMode, inputQty)) : null),
                 formData.toStaff && activeTab === 'xuat' ? null : h('div', null, lbl('Giá/quả (đ)'),
